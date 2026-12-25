@@ -161,7 +161,7 @@ private struct TrimWave: View {
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { held = time($0.location.x, wide) }
                             .onEnded { model.seek(song.id, to: min(time($0.location.x, wide), length - 0.1)); held = nil })
-                    if held != nil || model.currentID == song.id { WavePlayhead(model: model, held: held, length: length, width: wide) }
+                    if held != nil || model.currentID == song.id { WavePlayhead(model: model, held: held, length: length) }
                     if handles {
                         handle("Start of the reading", part.lowerBound, wide) { max(0, min($0, part.upperBound - Self.shortest))...part.upperBound }
                         handle("End of the reading", part.upperBound, wide) { part.lowerBound...min(length, max($0, part.lowerBound + Self.shortest)) }
@@ -226,10 +226,35 @@ private struct TrimWave: View {
 struct WavePlayhead: View {
     let model: Model
     let held: Double?
-    let length: Double, width: Double
-    var body: some View {
-        Rectangle().fill(Color.accent).frame(width: 2).allowsHitTesting(false)
-            .offset(x: min(1, (held ?? model.position) / max(0.1, length)) * (width - 2))
+    let length: Double
+    var body: some View { Layer(model: model, held: held, length: length, color: NSColor(Color.accent)).allowsHitTesting(false) }
+
+    /// A plain layer that the model moves directly, as with `LevelBars`.
+    private struct Layer: NSViewRepresentable {
+        let model: Model
+        let held: Double?
+        let length: Double
+        let color: NSColor
+        func makeNSView(context: Context) -> Line { let line = Line(); model.lines.add(line); return line }
+        func updateNSView(_ line: Line, context: Context) {
+            line.layer?.sublayers?.first?.backgroundColor = color.cgColor
+            line.length = length; line.held = held; line.show(model.position)
+        }
+    }
+
+    final class Line: NSView {
+        var length = 0.0, held: Double?
+        private var seconds = 0.0
+        override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true; layer?.addSublayer(CALayer()) }
+        required init?(coder: NSCoder) { fatalError() }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func layout() { super.layout(); show(seconds) }
+        func show(_ now: Double) {
+            seconds = now
+            let x = (min(1, (held ?? now) / max(0.1, length)) * (bounds.width - 2) * 2).rounded() / 2, frame = CGRect(x: x, y: 0, width: 2, height: bounds.height)
+            guard let line = layer?.sublayers?.first, line.frame != frame else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true); line.frame = frame; CATransaction.commit()
+        }
     }
 }
 

@@ -76,8 +76,10 @@ final class Model {
     // Playback, copied from the player. Each is only written when it changes.
     private(set) var currentID: UUID?
     private(set) var isPlaying = false
-    /// Where the playhead is, for lines that move across a wave.
-    private(set) var position = 0.0
+    /// Where the playhead is. The lines that move across a wave get it directly.
+    @ObservationIgnored private(set) var position = 0.0 {
+        didSet { for line in lines.allObjects { line.show(position) } }
+    }
     /// The same in steps of a fifth of a second, for clocks and slow lines.
     private(set) var seconds = 0.0
     /// The levels in words, a few times a second. The moving bars get theirs directly.
@@ -86,6 +88,7 @@ final class Model {
     private(set) var loudest = silenceFloor
 
     @ObservationIgnored private(set) var player: Player!
+    @ObservationIgnored let lines = NSHashTable<WavePlayhead.Line>.weakObjects()
     @ObservationIgnored let bars = NSHashTable<LevelBars.Bars>.weakObjects()
     @ObservationIgnored private var play = PlayState()
     @ObservationIgnored private var turn = 0

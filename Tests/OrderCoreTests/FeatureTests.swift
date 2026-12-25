@@ -423,4 +423,18 @@ final class FeatureTests: XCTestCase {
         do { _ = try await work.value; XCTFail("not stopped") } catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasPrefix("stopped") || $0.hasPrefix("gone") })
     }
+
+    func testWorkSideBySideKeepsItsOrderAndStops() async {
+        struct Bad: Error {}
+        let work: [@Sendable () throws -> Int] = (0..<40).map { i in { usleep(UInt32((40 - i) * 100)); if i == 7 { throw Bad() }; return i } }
+        let results = await sideBySide(work)
+        XCTAssertEqual(results.map { try? $0?.get() }, (0..<40).map { $0 == 7 ? nil : $0 })
+        let slow: [@Sendable () throws -> Int] = (0..<200).map { i in { usleep(20000); try Task.checkCancellation(); return i } }
+        let job = Task { await sideBySide(slow) }
+        try? await Task.sleep(for: .milliseconds(60))
+        job.cancel()
+        let stopped = await job.value
+        XCTAssertNil(stopped.last!, "work left over is not started after a stop")
+        XCTAssertTrue(stopped.contains { if case .failure(let e)? = $0 { e is CancellationError } else { false } })
+    }
 }

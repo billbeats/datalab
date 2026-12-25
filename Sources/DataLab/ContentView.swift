@@ -439,7 +439,7 @@ private struct RowWave: View {
             let wide = geo.size.width, length = analysis.duration
             ZStack(alignment: .topLeading) {
                 HeatWave(analysis: analysis, trim: song.trim, album: album).opacity(strength)
-                if held != nil || isCurrent { WavePlayhead(model: model, held: held, length: length, width: wide) }
+                if held != nil || isCurrent { WavePlayhead(model: model, held: held, length: length) }
             }
             .contentShape(Rectangle())
             // Before the list's own drag, which moves songs. The rest of the row still does that.

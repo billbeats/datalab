@@ -23,6 +23,8 @@ struct ExportSheet: View {
     @State private var joined = false
     @State private var job: Task<Void, Never>?
     @State private var progress = 0.0
+    /// How far along each file is, when several are made at once.
+    @State private var parts: [Double] = []
     @State private var current = ""
     @State private var folder: URL?
     @State private var finished = false
@@ -253,30 +255,41 @@ struct ExportSheet: View {
         job = Task {
             if model.listening { current = "Finding tempo and key…" }
             await model.finishListening()
-            for (i, song) in songs.enumerated() {
-                current = "\(i + 1) of \(songs.count): \(song.name)"
+            parts = songs.map { _ in 0 }
+            current = "0 of \(songs.count) songs done"
+            let work = songs.enumerated().map { i, song in
                 let target = folder.appendingPathComponent(song.name + "." + kind.fileExtension)
                 let fill = model.fill(song.id), track = model.track(song.id)
-                let work = Task.detached(priority: .userInitiated) {
-                    try exportSong(song.source, as: kind, to: target, title: song.title, track: track, fill: fill) { part in
-                        Task { @MainActor in progress = max(progress, (Double(i) + part) / Double(songs.count)) }
-                    }
-                }
-                do {
-                    let carried = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-                    if !carried { problems.append("\(song.name): exported, but its info could not be carried over.") }
-                } catch is CancellationError {
-                    problems.append("Stopped. Songs already exported are still in the folder.")
-                    failedCount += songs.count - i
-                    break
-                } catch {
-                    problems.append("\(song.name): \(error.localizedDescription)")
-                    failedCount += 1
+                return { @Sendable in
+                    try exportSong(song.source, as: kind, to: target, title: song.title, track: track, fill: fill) { part in Task { @MainActor in move(i, part) } }
                 }
             }
+            let results = await sideBySide(work) { done in Task { @MainActor in current = "\(done) of \(songs.count) songs done" } }
+            for (song, result) in zip(songs, results) {
+                switch result {
+                case .success(true): break
+                case .success(false): problems.append("\(song.name): exported, but its info could not be carried over.")
+                case .failure(let error) where !(error is CancellationError): problems.append("\(song.name): \(error.localizedDescription)"); failedCount += 1
+                default: failedCount += 1   // stopped
+                }
+            }
+            if results.contains(where: stopped) { problems.append("Stopped. Songs already exported are still in the folder.") }
             await saveCovers(songs.map { (source: $0.source, name: $0.name) }, to: folder)
             job = nil
             finished = true
+        }
+    }
+
+    private func move(_ i: Int, _ part: Double) {
+        guard job != nil, parts.indices.contains(i) else { return }
+        parts[i] = max(parts[i], part)
+        progress = parts.reduce(0, +) / Double(parts.count)
+    }
+    private func stopped<T>(_ result: Result<T, Error>?) -> Bool {
+        switch result {
+        case .none: true
+        case .failure(let error): error is CancellationError
+        case .success: false
         }
     }
 
@@ -374,31 +387,33 @@ struct ExportSheet: View {
         let covers = model.songs.indices.map { (source: model.songs[$0].url, name: model.numbered($0)) }
         let (album, artist, safe) = names
         // One part with no name is the whole list.
-        let parts = model.showsSides ? [("Side A", Array(songs[..<model.split])), ("Side B", Array(songs[model.split...]))] : [("", songs)]
+        let sides = model.showsSides ? [("Side A", Array(songs[..<model.split])), ("Side B", Array(songs[model.split...]))] : [("", songs)]
         job = Task {
             var made: [(name: String, file: String, songs: [SideSong], result: SideResult)] = []
             let shared = await Task.detached { AlbumInfo(songs.map { (try? SongInfo.read($0.url)) ?? ID3Tag() }).shared }.value
-            for (i, part) in parts.enumerated() {
-                let (name, list) = part
-                let shownName = name.isEmpty ? "All songs" : name
-                current = shownName
+            self.parts = sides.map { _ in 0 }
+            current = sides.count > 1 ? "Side A and Side B" : "All songs"
+            var files: [String] = [], work: [@Sendable () throws -> SideResult] = []
+            for (i, side) in sides.enumerated() {
+                let (name, list) = side
                 let file = ([safe, name].filter { !$0.isEmpty }.joined(separator: " - ")).ifEmpty("All Songs") + "." + kind.fileExtension, target = folder.appendingPathComponent(file)
                 var tag = shared
                 tag[.title] = [album, name].filter { !$0.isEmpty }.joined(separator: " - "); tag[.album] = album; tag[.artist] = artist; tag[.track] = name.isEmpty ? "" : "\(i + 1)"
-                let work = Task.detached(priority: .userInitiated) { [tag] in
-                    try exportSide(list, as: kind, to: target, tag: tag) { part in
-                        Task { @MainActor in progress = max(progress, (Double(i) + part) / Double(parts.count)) }
-                    }
-                }
-                do {
-                    let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-                    made.append((name, file, list, result))
-                    if !result.tagged { problems.append("\(shownName): exported, but the album info could not be written into it.") }
-                } catch is CancellationError {
-                    problems.append(made.isEmpty ? "Stopped before a file was finished." : "Stopped. Side A is still in the folder.")
-                    break
-                } catch { problems.append("\(shownName): not made. \(error.localizedDescription)") }
+                files.append(file)
+                work.append { [tag] in try exportSide(list, as: kind, to: target, tag: tag) { part in Task { @MainActor in move(i, part) } } }
             }
+            let results = await sideBySide(work)
+            for (i, side) in sides.enumerated() {
+                let shownName = side.0.isEmpty ? "All songs" : side.0
+                switch results[i] {
+                case .success(let result):
+                    made.append((side.0, files[i], side.1, result))
+                    if !result.tagged { problems.append("\(shownName): exported, but the album info could not be written into it.") }
+                case .failure(let error) where !(error is CancellationError): problems.append("\(shownName): not made. \(error.localizedDescription)")
+                default: break
+                }
+            }
+            if results.contains(where: stopped) { problems.append(made.first.map { "Stopped. \($0.name) is still in the folder." } ?? "Stopped before a file was finished.") }
             if !made.isEmpty {
                 do {
                     let list = model.showsSides ? trackList(album: album, artist: artist, sides: made.map { (String($0.name.suffix(1)), $0.file, $0.songs, $0.result) })

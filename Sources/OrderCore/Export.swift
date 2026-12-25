@@ -14,6 +14,28 @@ public enum ExportError: LocalizedError {
     }
 }
 
+/// Does several pieces of an export side by side, on up to half the Mac's cores. Gives back how each went,
+/// with nil for the ones never started because the export was stopped. `done` hears how many are over after each one.
+public func sideBySide<T: Sendable>(_ work: [@Sendable () throws -> T], done: @escaping @Sendable (Int) -> Void = { _ in }) async -> [Result<T, Error>?] {
+    await withTaskGroup(of: (Int, Result<T, Error>).self) { group in
+        var results = [Result<T, Error>?](repeating: nil, count: work.count), next = 0, over = 0
+        func start() {
+            guard next < work.count, !Task.isCancelled else { return }
+            let i = next
+            next += 1
+            group.addTask(priority: .userInitiated) { (i, Result { try work[i]() }) }
+        }
+        for _ in 0..<max(2, ProcessInfo.processInfo.activeProcessorCount / 2) { start() }
+        for await (i, result) in group {
+            results[i] = result
+            over += 1
+            done(over)
+            start()
+        }
+        return results
+    }
+}
+
 /// Makes a new folder for an export, adding a number rather than reusing one that is there.
 public func makeExportFolder(_ name: String, in place: URL) throws -> URL {
     for n in 1... {
@@ -211,6 +233,18 @@ public func exportCovers(_ songs: [(source: URL, name: String)], to folder: URL)
     }
 }
 
+/// Random numbers for dither (SplitMix64). The system's own are made for secrets: slow, and several files at once wait for each other.
+private struct Noise {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+}
+
 private func writeWAV(_ run: JoinedReader, _ kind: ExportKind, _ out: FileHandle, _ progress: (Double) -> Void) throws {
     let rate = run.rate, bits = kind == .cd ? 16 : 24, frame = 2 * bits / 8
 
@@ -223,7 +257,7 @@ private func writeWAV(_ run: JoinedReader, _ kind: ExportKind, _ out: FileHandle
         return d
     }
     try out.write(contentsOf: header(0))
-    var frames = 0, random = SystemRandomNumberGenerator()
+    var frames = 0, random = Noise(state: .random(in: 0...UInt64.max))
     let scale = Float(1 << (bits - 1))
     while let buffer = try run.read() {
         try Task.checkCancellation()

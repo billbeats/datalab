@@ -140,7 +140,7 @@ final class VideoPicture: @unchecked Sendable {
             }
             words.append(parts)
         }
-        back = blurred(shape.size.width, shape.size.height)
+        back = blurred(shape.size.width / 2, shape.size.height / 2)
         rest = coverLayer(side); large = coverLayer(side * 1.24)
     }
 
@@ -225,15 +225,19 @@ final class VideoPicture: @unchecked Sendable {
         let t = Double(frame) / Double(VideoSound.fps), b = sound.bass(t) * 0.5, p = pose(t)
         let middle = CGPoint(x: W / 2 + (home.x - W / 2) * p.out, y: H / 2 + (home.y - H / 2) * p.out)
         let song = max(0, (sound.starts.lastIndex { $0 <= t } ?? 0))
-        c.setFillColor(CGColor(gray: 0, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
-        guard p.light > 0 else { return }
+        let all = CGRect(x: 0, y: 0, width: W, height: H)
+        guard p.light > 0 else { c.setFillColor(CGColor(gray: 0, alpha: 1)); return c.fill(all) }
 
         // The blurred cover swells and brightens with the bass, with a glow behind the cover.
         let z = 1.03 + 0.10 * b
+        // All of it is soft, so it is drawn at half the size and enlarged once, which takes far less work than full-size layers.
+        let soft = canvas(shape.size.width / 2, shape.size.height / 2)
+        soft.scaleBy(x: 0.5, y: 0.5); soft.interpolationQuality = .low
+        soft.draw(back, in: CGRect(x: W * (1 - z) / 2, y: H * (1 - z) / 2, width: W * z, height: H * z))
+        soft.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.045, alpha: colors.dim - 0.30 * b)); soft.fill(all)
+        glow(soft, middle, side * (1.03 + 0.23 * b), 0.5 * b)
         c.interpolationQuality = .low
-        c.draw(back, in: CGRect(x: W * (1 - z) / 2, y: H * (1 - z) / 2, width: W * z, height: H * z))
-        c.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.045, alpha: colors.dim - 0.30 * b)); c.fill(CGRect(x: 0, y: 0, width: W, height: H))
-        glow(c, middle, side * (1.03 + 0.23 * b), 0.5 * b)
+        c.draw(soft.makeImage()!, in: all)
 
         // Words go under the cover.
         let levels = sound.levels(frame)
@@ -274,7 +278,7 @@ final class VideoPicture: @unchecked Sendable {
         c.restoreGState()
 
         progress(c, t, width: W, y: 10, height: 8, gap: 4)
-        if p.light < 1 { c.setFillColor(CGColor(gray: 0, alpha: 1 - p.light)); c.fill(CGRect(x: 0, y: 0, width: W, height: H)) }
+        if p.light < 1 { c.setFillColor(CGColor(gray: 0, alpha: 1 - p.light)); c.fill(all) }
     }
 
     /// How far along the album is, with a gap at each song.

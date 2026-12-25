@@ -130,7 +130,6 @@ struct VideoSound: Sendable {
         }
         return o
     }
-    var hitTimes: [Double] { hits.map(\.at) }
 
     /// The fullest looking frame, away from the start and end, for the thumbnail.
     var fullest: Int {

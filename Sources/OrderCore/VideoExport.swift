@@ -61,8 +61,32 @@ private func write(_ songs: [SideSong], _ picture: VideoPicture, to target: URL,
     defer { if writer.status == .writing { writer.cancelWriting() } }
     writer.startSession(atSourceTime: .zero)
 
-    let run = try JoinedReader(songs.map(\.url), .wav24, rate: VideoSound.rate), batch = max(4, ProcessInfo.processInfo.activeProcessorCount)
+    let run = try JoinedReader(songs.map(\.url), .wav24, rate: VideoSound.rate), batch = min(12, max(4, ProcessInfo.processInfo.activeProcessorCount))
     var next = 0, ready: [CVPixelBuffer] = [], heard = 0, soundDone = false, named = 0, lastMove = Date()
+    var ahead: (buffers: [CVPixelBuffer], done: DispatchGroup)?
+    defer { ahead?.done.wait() }
+    /// Starts drawing a batch of frames, as many at once as there are cores.
+    func drawing(from first: Int) throws -> (buffers: [CVPixelBuffer], done: DispatchGroup)? {
+        guard first < sound.frames else { return nil }
+        guard let pool = pixels.pixelBufferPool else { throw writer.error ?? VideoError.start }
+        let buffers = try (0..<min(batch, sound.frames - first)).map { _ in
+            var made: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
+            guard let made else { throw VideoError.start }
+            return made
+        }
+        let done = DispatchGroup()
+        DispatchQueue.global(qos: .userInitiated).async(group: done) {
+            DispatchQueue.concurrentPerform(iterations: buffers.count) { i in
+                autoreleasepool {
+                    CVPixelBufferLockBaseAddress(buffers[i], [])
+                    picture.draw(first + i, in: canvas(w, h, data: CVPixelBufferGetBaseAddress(buffers[i]), row: CVPixelBufferGetBytesPerRow(buffers[i])))
+                    CVPixelBufferUnlockBaseAddress(buffers[i], [])
+                }
+            }
+        }
+        return (buffers, done)
+    }
     while next < sound.frames || !soundDone || named < songs.count {
         try Task.checkCancellation()
         guard writer.status == .writing else { throw writer.error ?? VideoError.start }
@@ -84,21 +108,11 @@ private func write(_ songs: [SideSong], _ picture: VideoPicture, to target: URL,
         }
         if next < sound.frames, video.isReadyForMoreMediaData {
             if ready.isEmpty {
-                guard let pool = pixels.pixelBufferPool else { throw writer.error ?? VideoError.start }
-                for _ in 0..<min(batch, sound.frames - next) {
-                    var made: CVPixelBuffer?
-                    CVPixelBufferPoolCreatePixelBuffer(nil, pool, &made)
-                    guard let made else { throw VideoError.start }
-                    ready.append(made)
-                }
-                let buffers = ready, first = next
-                DispatchQueue.concurrentPerform(iterations: buffers.count) { i in
-                    autoreleasepool {
-                        CVPixelBufferLockBaseAddress(buffers[i], [])
-                        picture.draw(first + i, in: canvas(w, h, data: CVPixelBufferGetBaseAddress(buffers[i]), row: CVPixelBufferGetBytesPerRow(buffers[i])))
-                        CVPixelBufferUnlockBaseAddress(buffers[i], [])
-                    }
-                }
+                if ahead == nil { ahead = try drawing(from: next) }
+                ahead!.done.wait()
+                ready = ahead!.buffers
+                // The next frames are drawn while the writer takes these.
+                ahead = try drawing(from: next + ready.count)
             }
             guard pixels.append(ready.removeFirst(), withPresentationTime: CMTime(value: Int64(next), timescale: Int32(fps))) else { throw writer.error ?? VideoError.start }
             next += 1
