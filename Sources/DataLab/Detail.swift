@@ -1,4 +1,4 @@
-import OrderCore
+import DataLabCore
 import SwiftUI
 
 /// The divider between the songs and the right side. Click it to open or close the song detail, drag it to size the detail.

@@ -1,6 +1,6 @@
 import CryptoKit
 import XCTest
-@testable import OrderCore
+@testable import DataLabCore
 
 final class UpdateTests: XCTestCase {
     private func hex(_ data: some Sequence<UInt8>) -> String { data.map { String(format: "%02x", $0) }.joined() }

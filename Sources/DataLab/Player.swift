@@ -1,5 +1,5 @@
 import AVFoundation
-import OrderCore
+import DataLabCore
 
 /// Everything the window shows about playback, refreshed about 30 times a second while playing.
 struct PlayState {
@@ -17,7 +17,7 @@ struct PlayState {
 
 /// Plays the run. All work happens on one private queue so a busy window can never starve the sound.
 final class Player: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "orderlab.player", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "datalab.player", qos: .userInteractive)
     private let engine = AVAudioEngine()
     private let node = AVAudioPlayerNode()
     private var feeder: RunFeeder?

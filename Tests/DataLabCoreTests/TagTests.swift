@@ -1,5 +1,5 @@
 import XCTest
-@testable import OrderCore
+@testable import DataLabCore
 
 final class TagTests: XCTestCase {
     var folder: URL!

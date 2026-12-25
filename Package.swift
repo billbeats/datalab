@@ -11,9 +11,9 @@ let package = Package(
         ]),
         // libkeyfinder, the key detector from the Mixxx DJ app (GPL 3), using Accelerate in place of FFTW.
         .target(name: "CKeyFinder", linkerSettings: [.linkedFramework("Accelerate")]),
-        .target(name: "OrderCore", dependencies: ["CLame", "CKeyFinder"]),
-        .executableTarget(name: "DataLab", dependencies: ["OrderCore"]),
-        .testTarget(name: "OrderCoreTests", dependencies: ["OrderCore"]),
+        .target(name: "DataLabCore", dependencies: ["CLame", "CKeyFinder"]),
+        .executableTarget(name: "DataLab", dependencies: ["DataLabCore"]),
+        .testTarget(name: "DataLabCoreTests", dependencies: ["DataLabCore"]),
     ],
     cxxLanguageStandard: .cxx14
 )

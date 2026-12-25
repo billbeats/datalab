@@ -1,8 +1,8 @@
 import AVFoundation
 import XCTest
-@testable import OrderCore
+@testable import DataLabCore
 
-final class OrderCoreTests: XCTestCase {
+final class CoreTests: XCTestCase {
     var folder: URL!
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -1,5 +1,5 @@
 import AppKit
-import OrderCore
+import DataLabCore
 import SwiftUI
 
 /// The two moving bars of the output meter. Plain layers that the model moves directly, because laying out a SwiftUI view

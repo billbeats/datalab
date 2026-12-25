@@ -66,7 +66,7 @@ public func renameAll(_ moves: [(from: URL, to: URL)]) throws {
             } else {
                 // Only files trading places are left: step one of them aside.
                 let aside = waiting[0].from.deletingLastPathComponent()
-                    .appendingPathComponent("orderlab-\(UUID().uuidString)." + waiting[0].from.pathExtension)
+                    .appendingPathComponent("datalab-\(UUID().uuidString)." + waiting[0].from.pathExtension)
                 try go(waiting[0].from, aside)
                 waiting[0].from = aside
             }

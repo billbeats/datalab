@@ -3,7 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>DataLab</string>
 <key>CFBundleExecutable</key><string>DataLab</string>
-<key>CFBundleIdentifier</key><string>com.noirgrime.orderlab</string>
+<key>CFBundleIdentifier</key><string>com.noirgrime.datalab</string>
 <key>CFBundleIconFile</key><string>DataLab</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.3</string>

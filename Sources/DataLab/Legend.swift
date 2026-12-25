@@ -1,4 +1,4 @@
-import OrderCore
+import DataLabCore
 import SwiftUI
 
 /// StemLab's legend for DataLab: every control and color, and what it does. A click on the logo opens and closes it.

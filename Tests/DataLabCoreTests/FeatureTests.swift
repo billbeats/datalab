@@ -1,7 +1,7 @@
 import AppKit
 import AVFoundation
 import XCTest
-@testable import OrderCore
+@testable import DataLabCore
 
 final class FeatureTests: XCTestCase {
     var folder: URL!

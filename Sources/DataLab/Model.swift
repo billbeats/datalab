@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 import Observation
-import OrderCore
+import DataLabCore
 
 struct Song: Identifiable, Equatable {
     let id = UUID()
@@ -405,7 +405,7 @@ final class Model {
     /// The loudness of the songs played as one album.
     var albumLUFS: Double? { gatedLoudness(counted.flatMap { $0.analysis?.reading.blocks ?? [] }) }
     var measuring: Bool { songs.contains { $0.analysis == nil } }
-    var toneRange: [ClosedRange<Double>?] { OrderCore.toneRange(counted.compactMap { $0.analysis?.mix }) }
+    var toneRange: [ClosedRange<Double>?] { DataLabCore.toneRange(counted.compactMap { $0.analysis?.mix }) }
 
     /// The middle of the list, for every reading. The song list's loudness figure uses the same middle.
     var middle: Mix? {

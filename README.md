@@ -53,6 +53,8 @@ The boxes beside the output meter show the loudness now, and the loudness, peak,
 
 **Light on power**: with nothing playing the app does no work at all, and two seconds after a pause it lets go of the sound output and the song file. The level bars (`LevelBars.swift`) are layers moved directly by the model, outside the SwiftUI layout. Loudness numbers change 6 times a second and clocks 5. While the window is hidden or covered it only feeds the music. Set `DATALAB_SHOWN=1` to measure a covered window as if it were in view.
 
+**Fast exports**: songs, or the two sides, are exported side by side on up to half the Mac's cores (`sideBySide` in `Export.swift`). A video draws its next frames while the last ones are being written, and its soft background is drawn at half size.
+
 **Updates**: DataLab looks at this repository's newest release at launch, and from Check for Updates in the DataLab menu. When there is a newer version it shows a bar with an Update button, and downloads nothing before that is pressed. `latest.json` has to be signed with DataLab's key and the app inside with the developer's Apple ID, or the update is refused.
 
 To make a release, set the version in `tools/Info.plist` and run `tools/make_release.sh "What's new"`. It signs the app, has Apple notarize it and leaves the files in `build/release`. Then upload the .dmg, .zip, `latest.json` and `latest.json.sig` to a GitHub release tagged with the version, such as `v1.2`. The source of that version has to be pushed with the same tag.
