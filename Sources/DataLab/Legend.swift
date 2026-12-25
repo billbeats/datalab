@@ -238,7 +238,10 @@ private struct LegendCard: View {
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
                 item("24-bit WAV", "Keeps each song's sample rate.") { mono("WAV 24") }
-                item("Side A and Side B as two files", "Shows when Side A / B is on. Tick it to get one file for each side in place of the separate songs, for a vinyl or cassette master. The songs run back to back at their own level, trims are not cut, and a track list has every start time.") {
+                item("All songs as one file", "Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
+                    HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
+                }
+                item("Side A and Side B as two files", "The same box when Side A / B is on, with one file for each side, for a vinyl or cassette master. Either way the songs run back to back at their own level, and trims are not cut.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("A  B") }
                 }
             }

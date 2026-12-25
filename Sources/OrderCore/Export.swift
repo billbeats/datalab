@@ -79,6 +79,7 @@ public struct SideResult: Sendable {
     public let starts: [Double], length: Double
     /// False when the album's info could not be written into the file.
     public let tagged: Bool
+    public init(starts: [Double], length: Double, tagged: Bool) { self.starts = starts; self.length = length; self.tagged = tagged }
 }
 
 /// Joins songs into one file in `target`, which must not exist, with nothing added or left out between them and no change in level.
@@ -120,6 +121,18 @@ public func trackList(album: String, artist: String, sides: [(name: String, file
         }
     }
     return lines.joined(separator: "\n") + "\n"
+}
+
+/// Start times for all the songs in one file, written the way YouTube reads chapters from a video's description: "0:48 Tomorrow".
+public func chapterList(album: String, artist: String, file: String, songs: [SideSong], result: SideResult) -> String {
+    // Rounded down, so a chapter never starts after its song does.
+    func time(_ seconds: Double) -> String {
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+    }
+    let names = [album, artist].filter { !$0.isEmpty }
+    return (names + (names.isEmpty ? [] : [""]) + ["File: \(file)", "Total: \(time(result.length))", ""]
+        + zip(songs, result.starts).map { "\(time($1)) \($0.title)" }).joined(separator: "\n") + "\n"
 }
 
 /// Reads songs one after another as a single stream at one sample rate.

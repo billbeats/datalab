@@ -140,6 +140,9 @@ final class FeatureTests: XCTestCase {
         }
         let list = trackList(album: "Album", artist: "Me", sides: [("A", "side.wav", songs, side)])
         XCTAssertTrue(list.contains("A2   00:02   00:03   Two"), list)
+        XCTAssertEqual(chapterList(album: "Album", artist: "", file: "Album.wav", songs: songs, result: side), "Album\n\nFile: Album.wav\nTotal: 0:05\n\n0:00 One\n0:02 Two\n")
+        let long = SideResult(starts: [0, 3661.9], length: 4000, tagged: true)
+        XCTAssertTrue(chapterList(album: "", artist: "", file: "x", songs: songs, result: long).hasSuffix("0:00 One\n1:01:01 Two\n"))
     }
 
     func testSideMixesRatesAndNamesABadSong() throws {
