@@ -93,39 +93,49 @@ final class VideoPicture: @unchecked Sendable {
     /// Where the cover rests, and the column for the words.
     private let home: CGPoint, side: Double, x0: Double, room: Double, wave: (y: Double, half: Double)
     private struct Layer { let image: CGImage, rect: CGRect }
-    /// Each song's words, drawn once: artist, title, place in the list, with the moment each waits before it moves.
+    /// Each song's words, drawn once: artist, genre and year, title, place in the list, with the moment each waits before it moves.
     private var words: [[(layer: Layer, base: Double, wait: Double)]] = []
     private var back: CGImage!, rest: Layer!, large: Layer!
     private let coverImage: CGImage, hasCover: Bool
     private let moves: Bool
     private let artist: String, album: String
 
-    init(shape: VideoShape, sound: VideoSound, titles: [String], album: String, artist: String, cover: CGImage?) {
+    init(shape: VideoShape, sound: VideoSound, titles: [String], details: [String], album: String, artist: String, cover: CGImage?) {
         self.shape = shape; self.sound = sound; self.album = album; self.artist = artist
         colors = CoverColors(cover)
         hasCover = cover != nil
         (W, H) = (Double(shape.size.width), Double(shape.size.height)); u = 1
+        // The genre and year take a line of their own, so the rest makes room when any song has them.
+        let more = details.contains { !$0.isEmpty }
         switch shape {
         case .wide: home = CGPoint(x: W * 0.27, y: H / 2); side = 756; x0 = 960; room = 864; wave = (432, 162)
-        case .square: home = CGPoint(x: 540, y: 706); side = 660; x0 = 210; room = 660; wave = (98, 58)
-        case .tall: home = CGPoint(x: 540, y: 1180); side = 860; x0 = 110; room = 860; wave = (330, 130)
+        case .square: home = CGPoint(x: 540, y: 706); side = 660; x0 = 210; room = 660; wave = more ? (80, 48) : (98, 58)
+        case .tall: home = CGPoint(x: 540, y: 1220); side = 860; x0 = 110; room = 860; wave = (more ? 300 : 330, 130)
         }
         moves = sound.length > 10
         coverImage = cover ?? Self.plain(album, colors)
-        let base: (artist: Double, title: Double, size: Double) = shape == .wide ? (648, 718, 118) : shape == .square ? (186, 240, 84) : (510, 585, 112)
+        let base: (artist: Double, title: Double, size: Double) = shape == .wide ? (more ? 672 : 648, more ? 742 : 718, 118) : shape == .square ? (more ? 182 : 186, 240, 84) : (more ? 512 : 510, 585, 112)
         for (i, title) in titles.enumerated() {
             var parts: [(layer: Layer, base: Double, wait: Double)] = []
             if !artist.isEmpty {
                 let size = min(shape == .square ? 34 : 40, room / line(artist, 100, demi).width * 100)
                 parts.append((text([artist], size, demi, colors.text.copy(alpha: 0.78)!, base.artist), base.artist, 0.05))
             }
+            if !details[i].isEmpty {
+                let y = shape == .wide ? 624.0 : shape == .square ? 143 : 462, size = min(shape == .square ? 24 : 30, room / line(details[i], 100, demi).width * 100)
+                parts.append((text([details[i]], size, demi, colors.text.copy(alpha: 0.6)!, y), y, 0.03))
+            }
             // One line if it stays large, otherwise two.
             var made = fit(title, width: room, height: base.size / 0.98, most: 1, font: heavy)
             if made.size < base.size * 0.62 { let two = fit(title, width: room, height: base.size * 1.5, most: 2, font: heavy); if two.size > made.size { made = two } }
-            let size = min(made.size, base.size), top = base.title + Double(made.lines.count - 1) * size
+            var size = min(made.size, base.size)
+            let gap = shape == .wide ? 50.0 : shape == .square ? 22 : 34
+            // Below the cover, a title on two lines leaves room for the place in the list.
+            if shape != .wide, made.lines.count > 1 { size = min(size, (home.y - side / 2 - 32 - gap - base.title) / 1.72) }
+            let top = base.title + Double(made.lines.count - 1) * size
             if !made.lines.isEmpty { parts.append((text(made.lines, size, heavy, colors.text, top), base.title, 0.08)) }
             if titles.count > 1 {
-                let y = top + size * 0.72 + (shape == .square ? 26 : 50)
+                let y = top + size * 0.72 + gap
                 parts.append((text(["\(i + 1) OF \(titles.count)"], shape == .square ? 24 : 28, demi, colors.accent, y, kern: 3), y, 0.11))
             }
             words.append(parts)

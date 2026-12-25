@@ -21,7 +21,7 @@ public func exportVideo(_ songs: [SideSong], shape: VideoShape, album: String, a
     defer { ProcessInfo.processInfo.endActivity(awake) }
     let sound = try VideoSound(songs) { progress($0 * 0.06) }
     let art = cover.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
-    let picture = VideoPicture(shape: shape, sound: sound, titles: songs.map(\.title), album: album, artist: artist, cover: art)
+    let picture = VideoPicture(shape: shape, sound: sound, titles: songs.map(\.title), details: songs.map { details($0.url) }, album: album, artist: artist, cover: art)
     do {
         try write(songs, picture, to: target) { progress(0.06 + $0 * 0.94) }
         if let thumbnail {
@@ -152,4 +152,11 @@ private func chapterSample(_ title: String, from start: Double, to end: Double, 
     var timing = CMSampleTimingInfo(duration: to - from, presentationTimeStamp: from, decodeTimeStamp: .invalid), size = data.count
     try check(CMSampleBufferCreateReady(allocator: nil, dataBuffer: block, formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size, sampleBufferOut: &made))
     return made!
+}
+
+/// "Hip-Hop · 2027", from what the file holds. Only the year of a full date is used.
+private func details(_ url: URL) -> String {
+    guard let tag = try? SongInfo.read(url) else { return "" }
+    let year = tag[.year].trimmingCharacters(in: .whitespaces), genre = tag[.genre].trimmingCharacters(in: .whitespacesAndNewlines)
+    return [genre, String(year.prefix(4))].filter { !$0.isEmpty }.joined(separator: " · ")
 }
