@@ -10,8 +10,8 @@ struct ExportSheet: View {
     @State private var video = false
     @State private var shape = VideoShape.wide
     @State private var upload = false
-    /// Off to send the video to YouTube without leaving a copy on the Mac.
-    @State private var keep = true
+    /// Whether an uploaded video is also saved on the Mac.
+    @State private var keep = false
     private var direct: Bool { video && upload && !keep }
     /// What was made is still in the temporary folder, and goes when the window closes unless it is saved.
     @State private var temporary = false
