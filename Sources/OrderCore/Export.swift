@@ -125,15 +125,17 @@ public func trackList(album: String, artist: String, sides: [(name: String, file
 
 /// Start times for all the songs in one file, written the way YouTube reads chapters from a video's description: "0:48 Tomorrow".
 public func chapterList(album: String, artist: String, file: String, songs: [SideSong], result: SideResult) -> String {
-    // Rounded down, so a chapter never starts after its song does.
-    func time(_ seconds: Double) -> String {
-        let s = Int(seconds)
-        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
-    }
     let names = [album, artist].filter { !$0.isEmpty }
-    return (names + (names.isEmpty ? [] : [""]) + ["File: \(file)", "Total: \(time(result.length))", ""]
-        + zip(songs, result.starts).map { "\(time($1)) \($0.title)" }).joined(separator: "\n") + "\n"
+    return (names + (names.isEmpty ? [] : [""]) + ["File: \(file)", "Total: \(chapterTime(result.length))", ""] + chapterLines(songs, result)).joined(separator: "\n") + "\n"
 }
+func chapterLines(_ songs: [SideSong], _ result: SideResult) -> [String] { zip(songs, result.starts).map { "\(chapterTime($1)) \($0.title)" } }
+/// Rounded down, so a chapter never starts after its song does.
+private func chapterTime(_ seconds: Double) -> String {
+    let s = Int(seconds)
+    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
+}
+/// Up to six songs under half an hour is an EP, as the streaming stores count it. A single song is neither.
+func recordKind(songs: Int, length: Double) -> String { songs < 2 ? "" : songs <= 6 && length < 1800 ? "Full EP" : "Full Album" }
 
 /// Reads songs one after another as a single stream at one sample rate.
 final class JoinedReader {

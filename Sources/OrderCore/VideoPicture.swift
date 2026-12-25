@@ -307,8 +307,8 @@ final class VideoPicture: @unchecked Sendable {
         var y = 366 + (Double(b.lines.count) * size * 0.98 + small * 1.35) / 2 - size * 0.8
         c.setShadow(offset: CGSize(width: 0, height: -6), blur: 42, color: CGColor(gray: 0, alpha: 0.75))
         func put(_ s: String, _ size: Double, _ font: String, _ color: CGColor, _ x: Double, _ y: Double, kern: Double = 0) { c.textPosition = CGPoint(x: x, y: y); CTLineDraw(line(s, size, font, color, kern: kern).line, c) }
-        // Up to six songs under half an hour is an EP, as the streaming stores count it.
-        if sound.starts.count > 1 { put(sound.starts.count <= 6 && sound.length < 1800 ? "FULL EP" : "FULL ALBUM", 34, heavy, colors.accent, x + 4, y + size * 0.8 + 26, kern: 4) }
+        let kind = recordKind(songs: sound.starts.count, length: sound.length).uppercased()
+        if !kind.isEmpty { put(kind, 34, heavy, colors.accent, x + 4, y + size * 0.8 + 26, kern: 4) }
         for l in b.lines { put(l, size, heavy, colors.text, x, y); y -= size * 0.98 }
         if small > 0 { put(artist, small, bold, colors.text.copy(alpha: 0.88)!, x + 4, y + size * 0.98 - small * 1.45) }
         return c.makeImage()!

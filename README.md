@@ -37,6 +37,8 @@ Titles come from the file names, without the place number. They are written when
 
 **YouTube Video**, in the same window, makes one 1080p MP4 of the whole list (H.264, AAC 320 kbps, 30 frames a second): wide, square or tall. The cover slides aside to show each song's title, its place in the list and a wave that follows the sound. The blurred cover behind breathes with the bass, bass hits rattle the cover a little, and at each song change the cover kicks the old title and wave off screen. Text and glow colors come from the cover. Every song is a chapter in the file, and the folder also gets `Thumbnail.jpg` (3840 × 2160) and `Track List.txt`, since YouTube takes its chapters from the description.
 
+**Upload to YouTube as Private** sends the finished video to your channel with the title, a description holding the track list, and the thumbnail. It picks up where it stopped if the connection drops. DataLab has no Google key of its own, so each person makes a free one, once: on Google's [Personal mode page](https://console.cloud.google.com/auth/overview/personal) pick Desktop app and Download JSON, give that file to DataLab, turn on YouTube Data API v3 for it, and sign in. The key and sign-in are kept in the Mac's keychain and go only to Google. DataLab asks only for permission to upload.
+
 - Build: `tools/build_app.sh` makes `build/DataLab.app` (Apple silicon, macOS 26 or later, because the MP3 encoder in `Vendor/lame` was built for that).
 - Test: `swift test`. To print readings for real files: `DATALAB_FILES=/folder swift test --filter FileCheck`.
 - `DATALAB_MUTE=1` in the environment runs the app silently, with meters still working.

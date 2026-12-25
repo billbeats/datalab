@@ -162,7 +162,7 @@ struct ContentView: View {
                 Button("Number Files…") { model.open { model.numbering = true } }.disabled(model.songs.isEmpty)
                     .explain("Number Files", "Puts each song's place at the start of its file name, in the order of the list.")
                 Button("Export…") { model.open { model.exporting = true } }.disabled(model.songs.isEmpty)
-                    .explain("Export", "Makes copies as MP3 or WAV in a new folder, with the info and artwork. It can also join all the songs into one file, or one for each side when Side A / B is on, or make a YouTube video. Your own files stay as they are.")
+                    .explain("Export", "Makes copies as MP3 or WAV in a new folder, with the info and artwork. It can also join all the songs into one file, or one for each side when Side A / B is on, or make a YouTube video and upload it as Private. Your own files stay as they are.")
                 HelpButton()
             }
               .buttonStyle(LabButton()).fixedSize()

@@ -239,6 +239,9 @@ private struct LegendCard: View {
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
                 item("YouTube Video", "One MP4 of all the songs with the cover, song titles and a wave that moves with the sound. The background breathes with the bass, and the cover kicks the old title away at each song change. Colors come from the cover. Pick Wide, Square or Tall. Each song is a chapter in the file, and a thumbnail is saved beside it.") { mono("MP4") }
+                item("Upload to YouTube as Private", "Sends the finished video to your channel with the title, track list and thumbnail filled in. Only you can see it until you change that in YouTube Studio. The first time, it walks you through a free key from Google. The sign-in is kept in the Mac's keychain, and Sign Out removes it.") {
+                    Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent)
+                }
                 item("All songs as one file", "Works with all three sound file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
                 }

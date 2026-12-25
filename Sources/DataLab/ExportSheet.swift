@@ -9,6 +9,11 @@ struct ExportSheet: View {
     /// Makes a video of all the songs in place of sound files.
     @State private var video = false
     @State private var shape = VideoShape.wide
+    @State private var upload = false
+    /// Kept when an upload didn't finish, so it can be tried again.
+    @State private var waiting: YouTubeJob?
+    @State private var uploaded: YouTubeVideo?
+    private let youTube = YouTubeAccount.shared
     /// Joins the songs in place of separate files: one file for each side when the sides are split, otherwise one for all of them.
     @State private var joined = false
     @State private var job: Task<Void, Never>?
@@ -26,11 +31,12 @@ struct ExportSheet: View {
                 Text(current).foregroundStyle(Color.dim).lineLimit(1)
             } else if finished {
                 Text(joinedMade ?? "\(model.songs.count - failedCount) of \(model.songs.count) songs are in the \(folder?.lastPathComponent ?? "") folder.")
-                    .foregroundStyle(Color.dim)
+                    .foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
                 if !art.isEmpty { Text(art).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
             } else {
                 choices
             }
+            if finished, waiting != nil, !youTube.problem.isEmpty { Text(youTube.problem).foregroundStyle(Color.hot).fixedSize(horizontal: false, vertical: true) }
             if !problems.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) { ForEach(problems, id: \.self) { Text($0) } }
@@ -46,11 +52,13 @@ struct ExportSheet: View {
                     Button("Show in Finder") {
                         if let folder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
                     }.buttonStyle(LabButton())
+                    if let waiting { Button(youTube.ready ? "Upload Again" : "Sign In to YouTube") { if youTube.ready { again(waiting) } else { youTube.signIn() } }.buttonStyle(LabButton()).disabled(youTube.signingIn) }
+                    if let uploaded { Button("Open in YouTube Studio") { NSWorkspace.shared.open(uploaded.studio) }.buttonStyle(LabButton()) }
                     Button("Done") { dismiss() }.buttonStyle(LabButton(primary: true)).keyboardShortcut(.defaultAction)
                 } else {
                     Button("Cancel") { dismiss() }.buttonStyle(LabButton()).keyboardShortcut(.cancelAction)
                     Button("Choose Location…", action: choosePlace).buttonStyle(LabButton(primary: true))
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.defaultAction).disabled(video && upload && !youTube.ready)
                 }
             }
         }
@@ -76,8 +84,8 @@ struct ExportSheet: View {
             choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: !video && kind == .cd) { kind = .cd; video = false }
             choice("High Quality MP3", "320 kbps.", picked: !video && kind == .mp3) { kind = .mp3; video = false }
             choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { video = true }
-            if video { shapes } else if model.songs.count > 1 { joinBox }
-            Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. For chapters on YouTube, paste the track list's times into the description. Your originals are not changed."
+            if video { shapes; YouTubeBox(on: $upload) } else if model.songs.count > 1 { joinBox }
+            Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
                 .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
@@ -174,6 +182,7 @@ struct ExportSheet: View {
     }
 
     private func choosePlace() {
+        if let place = YouTubeAccount.testPlace { return start(in: place) }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -240,7 +249,7 @@ struct ExportSheet: View {
     private func startVideo(in folder: URL) {
         let songs = model.songs.map { SideSong(url: $0.url, title: model.title($0)) }, shape = shape
         let covers = model.songs.indices.map { (source: model.songs[$0].url, name: model.numbered($0)) }
-        let (album, artist, safe) = names
+        let (album, artist, safe) = names, upload = upload
         let file = safe.ifEmpty("All Songs") + ".mp4"
         job = Task {
             current = "Listening to the songs…"
@@ -262,12 +271,38 @@ struct ExportSheet: View {
                         .write(to: folder.appendingPathComponent("Track List.txt"), options: .withoutOverwriting)
                 } catch { problems.append("The track list could not be saved: \(error.localizedDescription)") }
                 await saveCovers(covers, to: folder)
+                if upload, !Task.isCancelled {
+                    let words = youTubeWords(album: album, artist: artist, songs: songs, result: result)
+                    await send(YouTubeJob(file: folder.appendingPathComponent(file), thumbnail: folder.appendingPathComponent("Thumbnail.jpg"), title: words.title, description: words.description))
+                }
             } catch {
                 joinedMade = "No video was made."
                 problems.append(error is CancellationError ? "Stopped before the video was finished." : error.localizedDescription)
             }
             job = nil
             finished = true
+        }
+    }
+
+    private func again(_ work: YouTubeJob) {
+        problems = []; finished = false
+        job = Task { await send(work); job = nil; finished = true }
+    }
+    private func send(_ work: YouTubeJob) async {
+        progress = 0; waiting = work
+        current = "Uploading to YouTube…"
+        do {
+            let (video, thumbnail) = try await youTube.upload(work) { part in
+                Task { @MainActor in
+                    progress = max(progress, part)
+                    current = progress < 1 ? "Uploading to YouTube, \(Int(progress * 100))%. You can keep using your Mac." : "Adding the thumbnail…"
+                }
+            }
+            (uploaded, waiting) = (video, nil)
+            joinedMade = "\(work.file.lastPathComponent) is on \(video.channel.isEmpty ? "your channel" : video.channel) as Private, so only you can see it. YouTube may need a while to finish processing it. The video, thumbnail and track list are also in the \(work.file.deletingLastPathComponent().lastPathComponent) folder."
+            if let thumbnail { problems.append(thumbnail) }
+        } catch {
+            problems.append(Task.isCancelled ? "The upload was stopped. The video is finished and in the folder." : "Not uploaded. " + YouTubeAccount.words(error))
         }
     }
 
