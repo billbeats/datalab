@@ -6,6 +6,9 @@ struct ExportSheet: View {
     let model: Model
     @Environment(\.dismiss) private var dismiss
     @State private var kind = ExportKind.wav24
+    /// Makes a video of all the songs in place of sound files.
+    @State private var video = false
+    @State private var shape = VideoShape.wide
     /// Joins the songs in place of separate files: one file for each side when the sides are split, otherwise one for all of them.
     @State private var joined = false
     @State private var job: Task<Void, Never>?
@@ -69,14 +72,16 @@ struct ExportSheet: View {
     private var choices: some View {
         let mp3s = model.songs.filter { $0.url.pathExtension.lowercased() == "mp3" }.count
         return VStack(alignment: .leading, spacing: 8) {
-            choice(.wav24, "24-bit WAV", "Best quality. Keeps each song's sample rate.")
-            choice(.cd, "CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.")
-            choice(.mp3, "High Quality MP3", "320 kbps.")
-            if model.songs.count > 1 { joinBox }
-            Text(joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
+            choice("24-bit WAV", "Best quality. Keeps each song's sample rate.", picked: !video && kind == .wav24) { kind = .wav24; video = false }
+            choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: !video && kind == .cd) { kind = .cd; video = false }
+            choice("High Quality MP3", "320 kbps.", picked: !video && kind == .mp3) { kind = .mp3; video = false }
+            choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { video = true }
+            if video { shapes } else if model.songs.count > 1 { joinBox }
+            Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. For chapters on YouTube, paste the track list's times into the description. Your originals are not changed."
+                 : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
                 .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
-            if mp3s > 0 {
+            if mp3s > 0, !video {
                 Text(kind == .mp3 && joined
                      ? "\(mp3s) of these \(mp3s == 1 ? "is already an MP3" : "are already MP3s"). Joining them into one MP3 converts them again, which lowers the quality a little."
                      : kind == .mp3
@@ -85,6 +90,44 @@ struct ExportSheet: View {
                     .font(.system(size: 12)).foregroundStyle(Color.hot).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private let videoFolder = "YouTube Video"
+
+    private var shapes: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Shape").fontWeight(.semibold)
+                ForEach(VideoShape.allCases) { value in
+                    Button { shape = value } label: {
+                        HStack(spacing: 6) {
+                            RoundedRectangle(cornerRadius: 2).strokeBorder(lineWidth: 1.5)
+                                .frame(width: value == .wide ? 20 : 11, height: value == .tall ? 20 : 11).frame(height: 20)
+                            Text(value.rawValue)
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .foregroundStyle(shape == value ? Color.accent : .dim)
+                        .background(Color.row, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(shape == value ? Color.accent : .line))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(shape == value ? .isSelected : [])
+                }
+            }
+            Text(shapeNote).font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 6)
+    }
+    private var shapeNote: String {
+        let what = switch shape {
+        case .wide: "1920 × 1080, for a regular YouTube video."
+        case .square: "1080 × 1080, for social posts."
+        case .tall: "1080 × 1920, for phones."
+        }
+        guard !model.measuring else { return what }
+        // 8 Mbps of picture and 320 kbps of sound.
+        let gigabytes = model.durations.reduce(0, +) * 8.32 / 8000
+        return what + " Up to about " + (gigabytes < 0.95 ? "\(max(1, Int((gigabytes * 10).rounded(.up))) * 100) MB." : String(format: "%.1f GB.", gigabytes))
     }
 
     private var joinBox: some View {
@@ -111,11 +154,11 @@ struct ExportSheet: View {
         .toggleStyle(.checkbox).disabled(model.measuring).padding(.horizontal, 14).padding(.vertical, 6)
     }
 
-    private func choice(_ value: ExportKind, _ title: String, _ detail: String) -> some View {
-        Button { kind = value } label: {
+    private func choice(_ title: String, _ detail: String, picked: Bool, pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
             HStack(spacing: 12) {
-                Image(systemName: kind == value ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(kind == value ? Color.accent : .faint)
+                Image(systemName: picked ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(picked ? Color.accent : .faint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).fontWeight(.semibold)
                     Text(detail).font(.system(size: 12)).foregroundStyle(Color.dim)
@@ -124,10 +167,10 @@ struct ExportSheet: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Color.row, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(kind == value ? Color.accent : .line))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(picked ? Color.accent : .line))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityAddTraits(kind == value ? .isSelected : [])
+        .buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])
     }
 
     private func choosePlace() {
@@ -136,7 +179,7 @@ struct ExportSheet: View {
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = "Export Here"
-        panel.message = "A “\(kind.rawValue)” folder will be made in the place you pick."
+        panel.message = "A “\(video ? videoFolder : kind.rawValue)” folder will be made in the place you pick."
         if panel.runModal() == .OK, let place = panel.url { start(in: place) }
     }
 
@@ -145,9 +188,10 @@ struct ExportSheet: View {
         let songs = model.songs.indices.map { (id: model.songs[$0].id, source: model.songs[$0].url, name: model.numbered($0), title: model.title(model.songs[$0])) }
         problems = []
         failedCount = 0
-        do { folder = try makeExportFolder(kind, in: place) }
+        do { folder = try makeExportFolder(video ? videoFolder : kind.rawValue, in: place) }
         catch { problems = ["Could not make the folder: " + error.localizedDescription]; return }
         guard let folder else { return }
+        if video { return startVideo(in: folder) }
         if joined, songs.count > 1 { return startJoined(kind, in: folder) }
         job = Task {
             if model.listening { current = "Finding tempo and key…" }
@@ -187,14 +231,52 @@ struct ExportSheet: View {
         } catch { problems.append("The artwork could not be saved: \(error.localizedDescription)") }
     }
 
+    /// The album and artist from the top bar, and the album as a file name, which can't hold some characters or start with a dot.
+    private var names: (album: String, artist: String, safe: String) {
+        let album = model.name(.album).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (album, model.name(.artist).trimmingCharacters(in: .whitespacesAndNewlines), String(album.map { "/:\0\n".contains($0) ? "-" : $0 }.drop { $0 == "." }.prefix(120)))
+    }
+
+    private func startVideo(in folder: URL) {
+        let songs = model.songs.map { SideSong(url: $0.url, title: model.title($0)) }, shape = shape
+        let covers = model.songs.indices.map { (source: model.songs[$0].url, name: model.numbered($0)) }
+        let (album, artist, safe) = names
+        let file = safe.ifEmpty("All Songs") + ".mp4"
+        job = Task {
+            current = "Listening to the songs…"
+            let work = Task.detached(priority: .userInitiated) {
+                let cover = songs.lazy.compactMap { try? SongInfo.read($0.url).cover }.first
+                return try exportVideo(songs, shape: shape, album: album, artist: artist, cover: cover, to: folder.appendingPathComponent(file),
+                                       thumbnail: folder.appendingPathComponent("Thumbnail.jpg")) { part in
+                    Task { @MainActor in
+                        progress = max(progress, part)
+                        if part > 0.06 { current = "Making the video. You can keep using your Mac." }
+                    }
+                }
+            }
+            do {
+                let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                joinedMade = "\(file) is in the \(folder.lastPathComponent) folder, with a thumbnail and the track list."
+                do {
+                    try Data(chapterList(album: album, artist: artist, file: file, songs: songs, result: result).utf8)
+                        .write(to: folder.appendingPathComponent("Track List.txt"), options: .withoutOverwriting)
+                } catch { problems.append("The track list could not be saved: \(error.localizedDescription)") }
+                await saveCovers(covers, to: folder)
+            } catch {
+                joinedMade = "No video was made."
+                problems.append(error is CancellationError ? "Stopped before the video was finished." : error.localizedDescription)
+            }
+            job = nil
+            finished = true
+        }
+    }
+
     private func startJoined(_ kind: ExportKind, in folder: URL) {
         let songs = model.songs.map { SideSong(url: $0.url, title: model.title($0)) }
         let covers = model.songs.indices.map { (source: model.songs[$0].url, name: model.numbered($0)) }
-        let album = model.name(.album).trimmingCharacters(in: .whitespacesAndNewlines), artist = model.name(.artist).trimmingCharacters(in: .whitespacesAndNewlines)
+        let (album, artist, safe) = names
         // One part with no name is the whole list.
         let parts = model.showsSides ? [("Side A", Array(songs[..<model.split])), ("Side B", Array(songs[model.split...]))] : [("", songs)]
-        // A file name can't hold these, or start with a dot.
-        let safe = String(album.map { "/:\0\n".contains($0) ? "-" : $0 }.drop { $0 == "." }.prefix(120))
         job = Task {
             var made: [(name: String, file: String, songs: [SideSong], result: SideResult)] = []
             let shared = await Task.detached { AlbumInfo(songs.map { (try? SongInfo.read($0.url)) ?? ID3Tag() }).shared }.value

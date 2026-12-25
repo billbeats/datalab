@@ -15,9 +15,9 @@ public enum ExportError: LocalizedError {
 }
 
 /// Makes a new folder for an export, adding a number rather than reusing one that is there.
-public func makeExportFolder(_ kind: ExportKind, in place: URL) throws -> URL {
+public func makeExportFolder(_ name: String, in place: URL) throws -> URL {
     for n in 1... {
-        let url = place.appendingPathComponent(n == 1 ? kind.rawValue : "\(kind.rawValue) \(n)")
+        let url = place.appendingPathComponent(n == 1 ? name : "\(name) \(n)")
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
             return url
@@ -136,7 +136,7 @@ public func chapterList(album: String, artist: String, file: String, songs: [Sid
 }
 
 /// Reads songs one after another as a single stream at one sample rate.
-private final class JoinedReader {
+final class JoinedReader {
     let rate: Double
     /// The frame where each song read so far starts.
     private(set) var starts: [Int] = []
@@ -150,11 +150,12 @@ private final class JoinedReader {
     private var expected = 0.0
     private var reader: SongReader?
 
-    init(_ urls: [URL], _ kind: ExportKind) throws {
+    init(_ urls: [URL], _ kind: ExportKind, rate fixed: Double? = nil) throws {
         self.urls = urls
         let files = urls.map { try? AVAudioFile(forReading: $0) }
         let native = files.compactMap { $0?.fileFormat.sampleRate }.max() ?? 44100
         switch kind {
+        case _ where fixed != nil: rate = fixed!
         case .cd: rate = 44100
         case .wav24: rate = native
         // MP3 at 320 kbps exists at 32, 44.1 and 48 kHz only.

@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import XCTest
 @testable import OrderCore
@@ -163,8 +164,8 @@ final class FeatureTests: XCTestCase {
     }
 
     func testExportFolderIsAlwaysNew() throws {
-        XCTAssertEqual(try makeExportFolder(.cd, in: folder).lastPathComponent, "CD WAV")
-        XCTAssertEqual(try makeExportFolder(.cd, in: folder).lastPathComponent, "CD WAV 2")
+        XCTAssertEqual(try makeExportFolder("CD WAV", in: folder).lastPathComponent, "CD WAV")
+        XCTAssertEqual(try makeExportFolder("CD WAV", in: folder).lastPathComponent, "CD WAV 2")
     }
 
     func testAlbumInfoChangesOnlyWhatWasEdited() throws {
@@ -378,5 +379,43 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(goal(.truePeak, b, against: nil)?.fix?.contains("ceiling to -1 dBTP"), true)
         XCTAssertNil(goal(.loudness, b, against: nil)); XCTAssertNil(goal(.band(.sub), b, against: nil))
         XCTAssertEqual(goal(.band(.sub), b, against: a)?.note?.serious, true); XCTAssertNil(goal(.band(.bass), b, against: a)?.note)
+    }
+
+    func testVideoHasEverySongAsAChapter() async throws {
+        let a = try tone("a.wav", hz: 60, left: 0.5, right: 0.5, seconds: 4), b = try tone("b.wav", hz: 1000, left: 0.25, right: 0.25, seconds: 4)
+        let songs = [SideSong(url: a, title: "One"), SideSong(url: b, title: "Tëacher’s Pet 🎹"), SideSong(url: a, title: "A Very Long Song Title That Needs a Second Line (Remix)")]
+        let each = try AVAudioFile(forReading: a), seconds = Double(each.length) / each.fileFormat.sampleRate
+        for shape in VideoShape.allCases {
+            let out = folder.appendingPathComponent(shape.rawValue + ".mp4"), thumb = folder.appendingPathComponent(shape.rawValue + ".jpg")
+            let made = try exportVideo(songs, shape: shape, album: "Proof", artist: "Someone", cover: nil, to: out, thumbnail: thumb)
+            XCTAssertEqual(made.starts[1], seconds, accuracy: 0.01); XCTAssertEqual(made.length, seconds * 3, accuracy: 0.02)
+            let film = AVURLAsset(url: out), length = try await film.load(.duration).seconds
+            XCTAssertEqual(length, made.length, accuracy: 0.05)
+            let size = try await film.loadTracks(withMediaType: .video)[0].load(.naturalSize)
+            XCTAssertEqual(size, CGSize(width: shape.size.width, height: shape.size.height))
+            let languages = try await film.load(.availableChapterLocales)
+            let groups = try await film.loadChapterMetadataGroups(withTitleLocale: try XCTUnwrap(languages.first))
+            var names: [String] = []
+            for g in groups { for item in g.items where item.commonKey == .commonKeyTitle { if let name = try await item.load(.stringValue) { names.append(name) } } }
+            XCTAssertEqual(names, songs.map(\.title))
+            for (g, start) in zip(groups, made.starts) { XCTAssertEqual(g.timeRange.start.seconds, start, accuracy: 0.01) }
+            XCTAssertEqual(NSImageRep(contentsOf: thumb)?.pixelsWide, 3840)
+            // A second export never replaces the first.
+            XCTAssertThrowsError(try exportVideo(songs, shape: shape, album: "", artist: "", cover: nil, to: out, thumbnail: nil))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: out.path))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["Square.jpg", "Square.mp4", "Tall.jpg", "Tall.mp4", "Wide.jpg", "Wide.mp4", "a.wav", "b.wav"])
+        // A song that can't be read is named, and nothing is left behind.
+        let bad = folder.appendingPathComponent("bad.wav"), gone = folder.appendingPathComponent("gone.mp4")
+        try Data("nope".utf8).write(to: bad)
+        XCTAssertThrowsError(try exportVideo([songs[0], SideSong(url: bad, title: "Broken")], shape: .wide, album: "", artist: "", cover: nil, to: gone, thumbnail: nil)) {
+            XCTAssertEqual(($0 as? SideError)?.title, "Broken")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: gone.path))
+        // Stopping partway leaves nothing behind either.
+        let stopped = folder.appendingPathComponent("stopped.mp4"), songsAgain = songs
+        let work = Task.detached { try exportVideo(songsAgain, shape: .wide, album: "", artist: "", cover: nil, to: stopped, thumbnail: nil) { if $0 > 0.3 { withUnsafeCurrentTask { $0?.cancel() } } } }
+        do { _ = try await work.value; XCTFail("not stopped") } catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasPrefix("stopped") || $0.hasPrefix("gone") })
     }
 }

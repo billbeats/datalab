@@ -122,7 +122,7 @@ private struct LegendCard: View {
                 step("square.and.arrow.down", "Drop", "MP3 and WAV files or whole folders, in the window or on the Dock icon.")
                 step("arrow.up.arrow.down", "Order", "Drag songs up and down, and play them back to back.")
                 step("chart.bar.xaxis", "Match", "See which songs are too loud, too quiet or off in tone.")
-                step("square.and.arrow.up", "Export", "Number the files, or make CD, MP3 or 24-bit copies.")
+                step("square.and.arrow.up", "Export", "Number the files, or make CD, MP3 or 24-bit copies, or a YouTube video.")
             }
         case .top:
             items {
@@ -133,7 +133,7 @@ private struct LegendCard: View {
                 item("Compare", "Swaps the list for a table of how the songs measure up. Song List goes back.") { chip("Compare") }
                 item("Album Info", "Fills in the same artist, album, year and so on for every song at once.") { chip("Album Info…") }
                 item("Number Files", "Puts each song's place at the start of its file name, and replaces an old number. Undo Numbering puts the names back.") { chip("Number Files…") }
-                item("Export", "Makes numbered copies in a new folder. See Export below.") { chip("Export…") }
+                item("Export", "Makes numbered copies or a YouTube video in a new folder. See Export below.") { chip("Export…") }
                 item("Help", "Turns the mouse into a question mark. Point at anything to see what it does, the range to aim for and how to fix it. Esc leaves.") { chip("?") }
                 item("Album average", "How loud all the songs are, played as one album. Skits are left out.") { figure("-9.8", "LUFS", .ink) }
             }
@@ -238,7 +238,8 @@ private struct LegendCard: View {
                 item("24-bit WAV", "Best quality, and already picked when the window opens. Keeps each song's sample rate.") { mono("WAV 24") }
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
-                item("All songs as one file", "Works with all three file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
+                item("YouTube Video", "One MP4 of all the songs with the cover, song titles and a wave that moves with the sound. The background breathes with the bass, and the cover kicks the old title away at each song change. Colors come from the cover. Pick Wide, Square or Tall. Each song is a chapter in the file, and a thumbnail is saved beside it.") { mono("MP4") }
+                item("All songs as one file", "Works with all three sound file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
                 }
                 item("Side A and Side B as two files", "The same box when Side A / B is on, with one file for each side, for a vinyl or cassette master. Either way the songs run back to back at their own level, and trims are not cut.") {
