@@ -216,7 +216,7 @@ private struct LegendCard: View {
             items {
                 item("The whole run", "Every song back to back. Click or drag to jump anywhere, and the picked song follows.") { SampleWave() }
                 item("Time on the playhead", "Counts from the start of the project, or from the start of the side.") { mono("5:47") }
-                item("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each. Pick where side A ends, or leave it on the most even split.") { chip("Side A / B") }
+                item("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each. Pick where side A ends, or leave it on the most even split. While it is on, Export can make one file for each side.") { chip("Side A / B") }
                 item("Narrow, Regular, Fat", "How tall every wave is drawn. Your choice is kept when you quit.") { chip("Regular") }
             }
         case .bar:
@@ -238,6 +238,9 @@ private struct LegendCard: View {
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
                 item("24-bit WAV", "Keeps each song's sample rate.") { mono("WAV 24") }
+                item("Side A and Side B as two files", "Shows when Side A / B is on. Tick it to get one file for each side in place of the separate songs, for a vinyl or cassette master. The songs run back to back at their own level, trims are not cut, and a track list has every start time.") {
+                    HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("A  B") }
+                }
             }
         case .keys:
             items {

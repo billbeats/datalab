@@ -6,6 +6,8 @@ struct ExportSheet: View {
     let model: Model
     @Environment(\.dismiss) private var dismiss
     @State private var kind = ExportKind.cd
+    /// Side A and side B as one file each, in place of the separate songs.
+    @State private var bySide = false
     @State private var job: Task<Void, Never>?
     @State private var progress = 0.0
     @State private var current = ""
@@ -20,7 +22,7 @@ struct ExportSheet: View {
                 ProgressView(value: progress)
                 Text(current).foregroundStyle(Color.dim).lineLimit(1)
             } else if finished {
-                Text("\(model.songs.count - failedCount) of \(model.songs.count) songs are in the \(folder?.lastPathComponent ?? "") folder.")
+                Text(sidesMade ?? "\(model.songs.count - failedCount) of \(model.songs.count) songs are in the \(folder?.lastPathComponent ?? "") folder.")
                     .foregroundStyle(Color.dim)
                 if !art.isEmpty { Text(art).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
             } else {
@@ -56,6 +58,8 @@ struct ExportSheet: View {
 
     @State private var failedCount = 0
     @State private var art = ""
+    /// What to say at the end of a side export.
+    @State private var sidesMade: String?
 
     private func pixels(_ url: URL) -> String {
         guard let image = NSImageRep(contentsOf: url) else { return "" }
@@ -68,15 +72,40 @@ struct ExportSheet: View {
             choice(.cd, "CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.")
             choice(.mp3, "High Quality MP3", "320 kbps.")
             choice(.wav24, "24-bit WAV", "Keeps each song's sample rate.")
-            Text("Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
+            if model.showsSides { sidesBox }
+            Text(bySide ? "Makes a new “\(kind.rawValue)” folder where you choose, with the two sides, a track list with every start time, and the artwork as its own file. Your originals are not changed."
+                 : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
                 .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
             if mp3s > 0 {
-                Text(kind == .mp3
+                Text(kind == .mp3 && bySide
+                     ? "\(mp3s) of these \(mp3s == 1 ? "is already an MP3" : "are already MP3s"). Joining them into an MP3 side converts them again, which lowers the quality a little."
+                     : kind == .mp3
                      ? "\(mp3s) of these \(mp3s == 1 ? "is already an MP3 and is" : "are already MP3s and are") copied as is, since converting again would lower the quality."
                      : "\(mp3s) of these \(mp3s == 1 ? "is an MP3" : "are MP3s"). Turning an MP3 into a WAV does not bring back lost quality.")
                     .font(.system(size: 12)).foregroundStyle(Color.hot).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var sidesBox: some View {
+        let split = model.split, count = model.songs.count
+        func side(_ name: String, _ songs: Range<Int>) -> String {
+            let which = songs.count == 1 ? "song \(songs.lowerBound + 1)" : "songs \(songs.lowerBound + 1) to \(songs.upperBound)"
+            return "Side \(name): \(which), \(clock(model.durations[songs].reduce(0, +)))."
+        }
+        return Toggle(isOn: $bySide) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Export Side A and Side B as two files").fontWeight(.semibold)
+                Text(model.measuring ? "Ready once every song has been read." : side("A", 0..<split) + " " + side("B", split..<count))
+                    .font(.system(size: 12)).foregroundStyle(Color.dim)
+                if bySide {
+                    Text("Whole songs back to back, at their own level. For a vinyl or cassette master, pick 24-bit WAV.")
+                        .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.leading, 6)
+        }
+        .toggleStyle(.checkbox).disabled(model.measuring).padding(.horizontal, 14).padding(.vertical, 6)
     }
 
     private func choice(_ value: ExportKind, _ title: String, _ detail: String) -> some View {
@@ -116,6 +145,7 @@ struct ExportSheet: View {
         do { folder = try makeExportFolder(kind, in: place) }
         catch { problems = ["Could not make the folder: " + error.localizedDescription]; return }
         guard let folder else { return }
+        if bySide, model.showsSides { return startSides(kind, in: folder) }
         job = Task {
             if model.listening { current = "Finding tempo and key…" }
             await model.finishListening()
@@ -140,12 +170,58 @@ struct ExportSheet: View {
                     failedCount += 1
                 }
             }
-            let sources = songs.map { (source: $0.source, name: $0.name) }
-            do {
-                let covers = try await Task.detached { try exportCovers(sources, to: folder) }.value
-                art = covers.isEmpty ? "No artwork was saved, because these songs don't have any yet. Add it in Album Info."
-                    : covers.map { "Artwork: " + $0.lastPathComponent + pixels($0) }.joined(separator: "\n")
-            } catch { problems.append("The artwork could not be saved: \(error.localizedDescription)") }
+            await saveCovers(songs.map { (source: $0.source, name: $0.name) }, to: folder)
+            job = nil
+            finished = true
+        }
+    }
+
+    private func saveCovers(_ sources: [(source: URL, name: String)], to folder: URL) async {
+        do {
+            let covers = try await Task.detached { try exportCovers(sources, to: folder) }.value
+            art = covers.isEmpty ? "No artwork was saved, because these songs don't have any yet. Add it in Album Info."
+                : covers.map { "Artwork: " + $0.lastPathComponent + pixels($0) }.joined(separator: "\n")
+        } catch { problems.append("The artwork could not be saved: \(error.localizedDescription)") }
+    }
+
+    private func startSides(_ kind: ExportKind, in folder: URL) {
+        let songs = model.songs.map { SideSong(url: $0.url, title: model.title($0)) }
+        let covers = model.songs.indices.map { (source: model.songs[$0].url, name: model.numbered($0)) }
+        let album = model.name(.album).trimmingCharacters(in: .whitespacesAndNewlines), artist = model.name(.artist).trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = [("A", Array(songs[..<model.split])), ("B", Array(songs[model.split...]))]
+        // A file name can't hold these, or start with a dot.
+        let safe = String(album.map { "/:\0\n".contains($0) ? "-" : $0 }.drop { $0 == "." }.prefix(120))
+        job = Task {
+            var made: [(name: String, file: String, songs: [SideSong], result: SideResult)] = []
+            let shared = await Task.detached { AlbumInfo(songs.map { (try? SongInfo.read($0.url)) ?? ID3Tag() }).shared }.value
+            for (i, part) in parts.enumerated() {
+                let (name, list) = part
+                current = "Side \(name)"
+                let file = (safe.isEmpty ? "" : safe + " - ") + "Side \(name).\(kind.fileExtension)", target = folder.appendingPathComponent(file)
+                var tag = shared
+                tag[.title] = (album.isEmpty ? "" : album + " - ") + "Side \(name)"; tag[.album] = album; tag[.artist] = artist; tag[.track] = "\(i + 1)"
+                let work = Task.detached(priority: .userInitiated) { [tag] in
+                    try exportSide(list, as: kind, to: target, tag: tag) { part in
+                        Task { @MainActor in progress = max(progress, (Double(i) + part) / 2) }
+                    }
+                }
+                do {
+                    let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
+                    made.append((name, file, list, result))
+                    if !result.tagged { problems.append("Side \(name): exported, but the album info could not be written into it.") }
+                } catch is CancellationError {
+                    problems.append(made.isEmpty ? "Stopped before a side was finished." : "Stopped. Side A is still in the folder.")
+                    break
+                } catch { problems.append("Side \(name) was not made. \(error.localizedDescription)") }
+            }
+            if !made.isEmpty {
+                do {
+                    try Data(trackList(album: album, artist: artist, sides: made).utf8).write(to: folder.appendingPathComponent("Track List.txt"), options: .withoutOverwriting)
+                } catch { problems.append("The track list could not be saved: \(error.localizedDescription)") }
+                await saveCovers(covers, to: folder)
+            }
+            sidesMade = made.isEmpty ? "No side was made." : (made.count == 2 ? "Side A and Side B are" : "Side \(made[0].name) is")
+                + " in the \(folder.lastPathComponent) folder, with the track list."
             job = nil
             finished = true
         }

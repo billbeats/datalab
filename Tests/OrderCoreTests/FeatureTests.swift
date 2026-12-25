@@ -29,6 +29,12 @@ final class FeatureTests: XCTestCase {
         while let b = try r.read() { for c in 0..<2 { out += UnsafeBufferPointer(start: b.floatChannelData![c], count: Int(b.frameLength)) } }
         return out
     }
+    /// Left and right in turn, so files of different lengths can be compared.
+    func frames(_ url: URL) throws -> [Float] {
+        let r = try SongReader(url: url); var out: [Float] = []
+        while let b = try r.read() { for i in 0..<Int(b.frameLength) { out.append(b.floatChannelData![0][i]); out.append(b.floatChannelData![1][i]) } }
+        return out
+    }
     func chunk(_ id: String, _ body: [UInt8]) -> Data {
         Data(id.utf8) + Data((0..<4).map { UInt8(body.count >> (8 * $0) & 255) }) + body + Data(count: body.count % 2)
     }
@@ -113,6 +119,44 @@ final class FeatureTests: XCTestCase {
         let source = try wav("s.wav"), out = folder.appendingPathComponent("o.wav")
         try exportSong(source, as: .cd, to: out)
         XCTAssertEqual(try samples(out), try samples(source))
+    }
+
+    func testSideJoinsSongsExactly() throws {
+        let a = try wav("a.wav", rate: 48000, bits: 24, seconds: 2), b = try wav("b.wav", rate: 48000, bits: 24, seconds: 3)
+        let songs = [SideSong(url: a, title: "One"), SideSong(url: b, title: "Two")]
+        var tag = ID3Tag(); tag[.title] = "Side A"; tag[.album] = "Album"
+        let out = folder.appendingPathComponent("side.wav")
+        let side = try exportSide(songs, as: .wav24, to: out, tag: tag)
+        XCTAssertTrue(try frames(out) == frames(a) + frames(b))
+        XCTAssertEqual(side.starts, [0, 2]); XCTAssertEqual(side.length, 5); XCTAssertTrue(side.tagged)
+        XCTAssertEqual(try SongInfo.read(out)[.album], "Album")
+        XCTAssertThrowsError(try exportSide(songs, as: .wav24, to: out, tag: tag))
+        XCTAssertEqual(try AVAudioFile(forReading: out).length, 240000)
+        for kind in [ExportKind.cd, .mp3] {
+            let url = folder.appendingPathComponent("side \(kind.rawValue)." + kind.fileExtension)
+            let made = try exportSide(songs, as: kind, to: url, tag: tag), file = try AVAudioFile(forReading: url)
+            XCTAssertEqual(Double(file.length) / file.fileFormat.sampleRate, 5, accuracy: 0.002, kind.rawValue)
+            XCTAssertEqual(made.starts[1], 2, accuracy: 0.002)
+        }
+        let list = trackList(album: "Album", artist: "Me", sides: [("A", "side.wav", songs, side)])
+        XCTAssertTrue(list.contains("A2   00:02   00:03   Two"), list)
+    }
+
+    func testSideMixesRatesAndNamesABadSong() throws {
+        let a = try wav("a.wav"), b = try wav("b.wav", rate: 48000, bits: 24, seconds: 2), bad = folder.appendingPathComponent("bad.wav")
+        try Data("no".utf8).write(to: bad)
+        let out = folder.appendingPathComponent("side.wav")
+        _ = try exportSide([SideSong(url: a, title: "One"), SideSong(url: b, title: "Two")], as: .wav24, to: out, tag: ID3Tag())
+        XCTAssertEqual(try AVAudioFile(forReading: out).fileFormat.sampleRate, 48000)
+        let cd = folder.appendingPathComponent("cd.wav")
+        _ = try exportSide([SideSong(url: b, title: "Two"), SideSong(url: a, title: "One")], as: .cd, to: cd, tag: ID3Tag())
+        let whole = try frames(cd), one = try frames(a)
+        XCTAssertTrue(Array(whole.suffix(one.count)) == one, "a CD-ready song passes through unchanged beside one that is converted")
+        let broken = folder.appendingPathComponent("broken.wav")
+        XCTAssertThrowsError(try exportSide([SideSong(url: a, title: "One"), SideSong(url: bad, title: "Two")], as: .cd, to: broken, tag: ID3Tag())) {
+            XCTAssertTrue($0.localizedDescription.hasPrefix("Two: "))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: broken.path))
     }
 
     func testExportFolderIsAlwaysNew() throws {

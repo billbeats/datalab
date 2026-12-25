@@ -29,7 +29,7 @@ struct Timeline: View {
             HStack(spacing: 10) {
                 Button("Side A / B") { model.sides.toggle() }
                     .buttonStyle(LabButton(primary: model.showsSides)).disabled(model.songs.count < 2)
-                    .explain("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each side.").help("Splits the run into the two sides of a record or tape")
+                    .explain("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each side. While it is on, Export can make one file for each side.").help("Splits the run into the two sides of a record or tape")
                     .accessibilityAddTraits(model.showsSides ? .isSelected : [])
                 if model.showsSides {
                     Picker("Side A ends after", selection: $model.pickedSplit) {

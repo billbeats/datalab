@@ -10,7 +10,7 @@ public enum ExportKind: String, CaseIterable, Identifiable, Sendable {
 public enum ExportError: LocalizedError {
     case encoder, tooLong
     public var errorDescription: String? {
-        self == .encoder ? "The MP3 encoder could not start." : "The song is too long for a WAV file."
+        self == .encoder ? "The MP3 encoder could not start." : "That is too long for one WAV file."
     }
 }
 
@@ -41,7 +41,8 @@ public func exportSong(_ source: URL, as kind: ExportKind, to target: URL, title
         guard FileManager.default.createFile(atPath: target.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
         let out = try FileHandle(forWritingTo: target)
         defer { try? out.close() }
-        if kind == .mp3 { try writeMP3(source, out, progress) } else { try writeWAV(source, kind, out, progress) }
+        let run = try JoinedReader([source], kind)
+        if kind == .mp3 { try writeMP3(run, out, progress) } else { try writeWAV(run, kind, out, progress) }
         try out.close()
     } catch {
         // Only ever removes the unfinished file made here.
@@ -62,6 +63,122 @@ private func setInfo(from source: URL, on target: URL, title: String?, track: St
     } catch { return false }
 }
 
+/// One song on a side, for `exportSide` and the track list.
+public struct SideSong: Sendable {
+    public let url: URL, title: String
+    public init(url: URL, title: String) { self.url = url; self.title = title }
+}
+
+public struct SideError: LocalizedError {
+    public let title: String, reason: Error
+    public var errorDescription: String? { "\(title): \(reason.localizedDescription)" }
+}
+
+/// A finished side: where each song starts in the file and how long the file is, in seconds.
+public struct SideResult: Sendable {
+    public let starts: [Double], length: Double
+    /// False when the album's info could not be written into the file.
+    public let tagged: Bool
+}
+
+/// Joins songs into one file in `target`, which must not exist, with nothing added or left out between them and no change in level.
+/// Uses the highest sample rate among the songs. A failed or cancelled export leaves nothing behind.
+public func exportSide(_ songs: [SideSong], as kind: ExportKind, to target: URL, tag: ID3Tag, progress: (Double) -> Void = { _ in }) throws -> SideResult {
+    try Data().write(to: target, options: .withoutOverwriting)
+    var run: JoinedReader?
+    do {
+        let joined = try JoinedReader(songs.map(\.url), kind)
+        run = joined
+        let out = try FileHandle(forWritingTo: target)
+        defer { try? out.close() }
+        if kind == .mp3 { try writeMP3(joined, out, progress) } else { try writeWAV(joined, kind, out, progress) }
+        try out.close()
+        var tagged = true
+        do { try SongInfo.write(tag, to: target) } catch { tagged = false }
+        return SideResult(starts: joined.starts.map { Double($0) / joined.rate }, length: Double(joined.frames) / joined.rate, tagged: tagged)
+    } catch {
+        // Only ever removes the unfinished file made here.
+        try? FileManager.default.removeItem(at: target)
+        if let run, run.readFailed { throw SideError(title: songs[run.index].title, reason: error) }
+        throw error
+    }
+}
+
+/// The start time of every song on each side, as plain text.
+public func trackList(album: String, artist: String, sides: [(name: String, file: String, songs: [SideSong], result: SideResult)]) -> String {
+    func time(_ seconds: Double) -> String {
+        let s = Int(seconds.rounded())
+        return String(format: "%02d:%02d", s / 60, s % 60)
+    }
+    var lines = [album, artist].filter { !$0.isEmpty }
+    for side in sides {
+        if !lines.isEmpty { lines.append("") }
+        lines += ["SIDE \(side.name)", "File: \(side.file)", "Total: \(time(side.result.length))", "", "     Start   Length  Song"]
+        for (i, song) in side.songs.enumerated() {
+            let start = side.result.starts[i], end = i + 1 < side.songs.count ? side.result.starts[i + 1] : side.result.length
+            lines.append("\(side.name)\(i + 1)".padding(toLength: 5, withPad: " ", startingAt: 0) + time(start) + "   " + time(end - start) + "   " + song.title)
+        }
+    }
+    return lines.joined(separator: "\n") + "\n"
+}
+
+/// Reads songs one after another as a single stream at one sample rate.
+private final class JoinedReader {
+    let rate: Double
+    /// The frame where each song read so far starts.
+    private(set) var starts: [Int] = []
+    private(set) var frames = 0
+    private(set) var index = 0
+    /// The last error came from reading the song at `index`.
+    private(set) var readFailed = false
+    /// The current song is already 16-bit at this rate.
+    private(set) var exact = false
+    private let urls: [URL]
+    private var expected = 0.0
+    private var reader: SongReader?
+
+    init(_ urls: [URL], _ kind: ExportKind) throws {
+        self.urls = urls
+        let files = urls.map { try? AVAudioFile(forReading: $0) }
+        let native = files.compactMap { $0?.fileFormat.sampleRate }.max() ?? 44100
+        switch kind {
+        case .cd: rate = 44100
+        case .wav24: rate = native
+        // MP3 at 320 kbps exists at 32, 44.1 and 48 kHz only.
+        case .mp3: rate = [32000, 44100, 48000].contains(native) ? native
+            : (native.truncatingRemainder(dividingBy: 48000) == 0 ? 48000 : 44100)
+        }
+        for file in files.compactMap({ $0 }) { expected += Double(file.length) * rate / file.fileFormat.sampleRate }
+    }
+
+    var progress: Double { min(1, Double(frames) / max(1, expected)) }
+
+    func read() throws -> AVAudioPCMBuffer? {
+        do {
+            while index < urls.count {
+                if reader == nil {
+                    let format = try AVAudioFile(forReading: urls[index]).fileFormat, native = format.settings
+                    exact = (native[AVFormatIDKey] as? UInt32) == kAudioFormatLinearPCM && (native[AVLinearPCMBitDepthKey] as? Int) == 16
+                        && format.sampleRate == rate
+                    reader = try SongReader(url: urls[index], sampleRate: rate)
+                    starts.append(frames)
+                }
+                if let buffer = try reader!.read(frames: 16384) {
+                    frames += Int(buffer.frameLength)
+                    return buffer
+                }
+                guard frames > starts[index] else { throw CocoaError(.fileReadCorruptFile) }
+                reader = nil
+                index += 1
+            }
+            return nil
+        } catch {
+            readFailed = true
+            throw error
+        }
+    }
+}
+
 /// Saves the songs' artwork as picture files at its full size. One picture shared by the songs becomes "Cover";
 /// different pictures are named after the first song that has each. Returns the files made.
 public func exportCovers(_ songs: [(source: URL, name: String)], to folder: URL) throws -> [URL] {
@@ -78,17 +195,8 @@ public func exportCovers(_ songs: [(source: URL, name: String)], to folder: URL)
     }
 }
 
-private func writeWAV(_ source: URL, _ kind: ExportKind, _ out: FileHandle, _ progress: (Double) -> Void) throws {
-    let file = try AVAudioFile(forReading: source)
-    let native = file.fileFormat.settings
-    let rate = kind == .cd ? 44100 : file.fileFormat.sampleRate
-    let bits = kind == .cd ? 16 : 24, frame = 2 * bits / 8
-    // Dither when bits are being dropped; a 16-bit 44.1 kHz source passes through exactly.
-    let exact = (native[AVFormatIDKey] as? UInt32) == kAudioFormatLinearPCM && (native[AVLinearPCMBitDepthKey] as? Int) == 16
-        && file.fileFormat.sampleRate == rate
-    let dither = kind == .cd && !exact
-    let reader = try SongReader(url: source, sampleRate: rate)
-    let total = max(1, Double(file.length) * rate / file.fileFormat.sampleRate)
+private func writeWAV(_ run: JoinedReader, _ kind: ExportKind, _ out: FileHandle, _ progress: (Double) -> Void) throws {
+    let rate = run.rate, bits = kind == .cd ? 16 : 24, frame = 2 * bits / 8
 
     func header(_ size: Int) -> Data {
         var d = Data("RIFF".utf8)
@@ -101,8 +209,10 @@ private func writeWAV(_ source: URL, _ kind: ExportKind, _ out: FileHandle, _ pr
     try out.write(contentsOf: header(0))
     var frames = 0, random = SystemRandomNumberGenerator()
     let scale = Float(1 << (bits - 1))
-    while let buffer = try reader.read(frames: 16384) {
+    while let buffer = try run.read() {
         try Task.checkCancellation()
+        // Dither when bits are being dropped; a 16-bit 44.1 kHz source passes through exactly.
+        let dither = kind == .cd && !run.exact
         let n = Int(buffer.frameLength), channels = buffer.floatChannelData!
         var bytes = [UInt8]()
         bytes.reserveCapacity(n * frame)
@@ -122,21 +232,15 @@ private func writeWAV(_ source: URL, _ kind: ExportKind, _ out: FileHandle, _ pr
         try out.write(contentsOf: bytes)
         frames += n
         guard frames * frame < (1 << 32) - 100 else { throw ExportError.tooLong }
-        progress(min(1, Double(frames) / total))
+        progress(run.progress)
     }
     guard frames > 0 else { throw CocoaError(.fileReadCorruptFile) }
     try out.seek(toOffset: 0)
     try out.write(contentsOf: header(frames * frame))
 }
 
-private func writeMP3(_ source: URL, _ out: FileHandle, _ progress: (Double) -> Void) throws {
-    let file = try AVAudioFile(forReading: source)
-    let native = file.fileFormat.sampleRate
-    // MP3 at 320 kbps exists at 32, 44.1 and 48 kHz only.
-    let rate = [32000, 44100, 48000].contains(native) ? native
-        : (native.truncatingRemainder(dividingBy: 48000) == 0 ? 48000 : 44100)
-    let reader = try SongReader(url: source, sampleRate: rate)
-    let total = max(1, Double(file.length) * rate / native)
+private func writeMP3(_ run: JoinedReader, _ out: FileHandle, _ progress: (Double) -> Void) throws {
+    let rate = run.rate
     guard let lame = lame_init() else { throw ExportError.encoder }
     defer { lame_close(lame) }
     lame_set_in_samplerate(lame, Int32(rate))
@@ -150,14 +254,14 @@ private func writeMP3(_ source: URL, _ out: FileHandle, _ progress: (Double) -> 
 
     var frames = 0
     var bytes = [UInt8](repeating: 0, count: 65536)
-    while let buffer = try reader.read(frames: 16384) {
+    while let buffer = try run.read() {
         try Task.checkCancellation()
         let n = buffer.frameLength, channels = buffer.floatChannelData!
         let made = lame_encode_buffer_ieee_float(lame, channels[0], channels[1], Int32(n), &bytes, Int32(bytes.count))
         guard made >= 0 else { throw ExportError.encoder }
         try out.write(contentsOf: bytes[..<Int(made)])
         frames += Int(n)
-        progress(min(1, Double(frames) / total))
+        progress(run.progress)
     }
     guard frames > 0 else { throw CocoaError(.fileReadCorruptFile) }
     let last = lame_encode_flush(lame, &bytes, Int32(bytes.count))
