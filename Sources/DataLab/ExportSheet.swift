@@ -85,10 +85,10 @@ struct ExportSheet: View {
             choice("High Quality MP3", "320 kbps.", picked: !video && kind == .mp3) { kind = .mp3; video = false }
             choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { video = true }
             if video { shapes; YouTubeBox(on: $upload) } else if model.songs.count > 1 { joinBox }
-            Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
+            if !(video && upload && !youTube.ready) { Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
-                .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
             if mp3s > 0, !video {
                 Text(kind == .mp3 && joined
                      ? "\(mp3s) of these \(mp3s == 1 ? "is already an MP3" : "are already MP3s"). Joining them into one MP3 converts them again, which lowers the quality a little."

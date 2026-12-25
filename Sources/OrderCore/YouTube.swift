@@ -29,7 +29,7 @@ public enum YouTubeError: LocalizedError, Equatable {
         switch self {
         case .notAKey: "That isn't the key file from Google. It is the one from the Download JSON button."
         case .wrongKind: "That key is for a website. Make a new one in Google and pick Desktop app."
-        case .refused: "Google says the sign-in was not allowed. Use the Google account that made the key, and press Continue when it asks."
+        case .refused: "Google says the sign-in was not allowed. Add your Google email under Test users on Google's Audience page, then try again and press Continue when it asks."
         case .signedOut: "The YouTube sign-in has run out. Sign in again."
         case .off: "YouTube Data API v3 is not turned on for this Google project. Turn it on, wait a minute, then try again."
         case .noChannel: "This Google account has no YouTube channel yet. Make one on YouTube, then try again."
@@ -101,6 +101,12 @@ public struct YouTube: Sendable {
         let got = try await token(["code": code, "code_verifier": proof, "redirect_uri": back, "grant_type": "authorization_code"])
         guard let lasting = got.refresh_token else { throw YouTubeError.refused }
         return lasting
+    }
+
+    /// Asks Google whether the sign-in still works. Throws `signedOut` when it doesn't.
+    public func check() async throws {
+        guard let lasting = key.signIn else { throw YouTubeError.signedOut }
+        _ = try await pass.get { try await token(["refresh_token": lasting, "grant_type": "refresh_token"]) }
     }
 
     /// Ends the sign-in with Google too.

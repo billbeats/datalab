@@ -176,6 +176,12 @@ final class YouTubeTests: XCTestCase {
         }
     }
 
+    func testCheckingTheSignIn() async throws {
+        try await client().check()
+        await fails(.signedOut) { try await client("old").check() }
+        await fails(.signedOut) { try await client(nil).check() }
+    }
+
     func testWordsFitYouTube() {
         let songs = (1...3).map { SideSong(url: URL(fileURLWithPath: "/x"), title: "Song <\($0)>") }
         let r = SideResult(starts: [0, 61.9, 3700], length: 4000, tagged: true)

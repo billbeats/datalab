@@ -63,6 +63,15 @@ import UniformTypeIdentifiers
             signingIn = false
         }
     }
+    /// Google ends a sign-in after a week, so it is looked at before a video is made. Without internet it is left alone.
+    func check() async {
+        guard let asked = key, asked.signIn != nil else { return }
+        do { try await YouTube(asked, places: Self.places).check() } catch YouTubeError.signedOut {
+            guard key == asked else { return }
+            var old = asked; old.signIn = nil; keep(old)
+            problem = "Google ended the last sign-in, which it does about once a week. Sign in again. Your key is still here."
+        } catch {}
+    }
     func stopSignIn() { task?.cancel() }
 
     /// Ends the sign-in here and with Google. The key stays, so signing in again is one click.
@@ -112,21 +121,22 @@ struct YouTubeBox: View {
             if on {
                 VStack(alignment: .leading, spacing: 8) {
                     if account.ready {
-                        HStack { note("Signed in to YouTube."); Spacer(); Button("Sign Out") { account.signOut() }.buttonStyle(LabButton()) }
+                        HStack { note("Signed in to YouTube. Google asks again about once a week."); Spacer(); Button("Sign Out") { account.signOut() }.buttonStyle(LabButton()) }
                     } else if let key = account.key {
-                        step("1", "Turn on YouTube for your key", "On Google's page, press Enable. Skip this if it already says Manage.", "Open Page") { open(key.enablePage) }
+                        step("1", "Turn on YouTube for your key", "Press Enable. Skip this if it says Manage.", "Open Page") { open(key.enablePage) }
                         if account.signingIn {
-                            step("2", "Finish in your browser", "Pick the account that made the key, then your channel.", "Cancel") { account.stopSignIn() }
+                            step("2", "Finish in your browser", "Pick your channel, and continue past the warning that the app isn't verified.", "Cancel") { account.stopSignIn() }
                         } else {
-                            step("2", "Sign in", "Your browser opens Google's sign-in page.", "Sign In…") { account.signIn() }
+                            step("2", "Sign in", "Opens in your browser. Pick your channel, and continue past the warning that the app isn't verified.", "Sign In…") { account.signIn() }
                         }
                         Button("Use a Different Key") { account.forgetKey() }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.dim).underline()
                     } else {
                         note("This needs a free key from Google, set up once.")
-                        step("1", "Make the key", "On Google's page, pick Desktop app, press Continue, then Download JSON.", "Open Page") {
-                            open(URL(string: "https://console.cloud.google.com/auth/overview/personal")!)
-                        }
-                        step("2", "Give it to DataLab", "It's in Downloads, and its name starts with client_secret.", "Choose File…") { account.chooseKey() }
+                        step("1", "Make a project", "Name it DataLab, then pick it at the top.", "Open Page") { google("projectcreate") }
+                        step("2", "Set it up", "Click Get Started, and pick External.", "Open Page") { google("auth/overview") }
+                        step("3", "Let yourself in", "Under Test users, add your own Google email.", "Open Page") { google("auth/audience") }
+                        step("4", "Make the key", "Create Client, Desktop app, Download JSON.", "Open Page") { google("auth/clients") }
+                        step("5", "Give it to DataLab", "The client_secret file in Downloads.", "Choose File…") { account.chooseKey() }
                     }
                     if !account.problem.isEmpty { Text(account.problem).font(.system(size: 12)).foregroundStyle(Color.hot).fixedSize(horizontal: false, vertical: true) }
                 }
@@ -134,7 +144,9 @@ struct YouTubeBox: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
+        .task(id: on) { if on { await account.check() } }
     }
+    private func google(_ page: String) { open(URL(string: "https://console.cloud.google.com/" + page)!) }
     private func open(_ page: URL) { NSWorkspace.shared.open(page) }
     private func note(_ text: String) -> some View { Text(text).font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
     private func step(_ number: String, _ title: String, _ detail: String, _ button: String, action: @escaping () -> Void) -> some View {
