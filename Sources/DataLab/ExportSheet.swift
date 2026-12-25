@@ -5,7 +5,7 @@ import SwiftUI
 struct ExportSheet: View {
     let model: Model
     @Environment(\.dismiss) private var dismiss
-    @State private var kind = ExportKind.cd
+    @State private var kind = ExportKind.wav24
     /// Joins the songs in place of separate files: one file for each side when the sides are split, otherwise one for all of them.
     @State private var joined = false
     @State private var job: Task<Void, Never>?
@@ -69,9 +69,9 @@ struct ExportSheet: View {
     private var choices: some View {
         let mp3s = model.songs.filter { $0.url.pathExtension.lowercased() == "mp3" }.count
         return VStack(alignment: .leading, spacing: 8) {
+            choice(.wav24, "24-bit WAV", "Best quality. Keeps each song's sample rate.")
             choice(.cd, "CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.")
             choice(.mp3, "High Quality MP3", "320 kbps.")
-            choice(.wav24, "24-bit WAV", "Keeps each song's sample rate.")
             if model.songs.count > 1 { joinBox }
             Text(joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
@@ -101,7 +101,7 @@ struct ExportSheet: View {
                      : "\(count) songs in this order, \(clock(model.durations.reduce(0, +))). Good for YouTube.")
                     .font(.system(size: 12)).foregroundStyle(Color.dim)
                 if joined {
-                    Text("Whole songs back to back, at their own level. " + (model.showsSides ? "For a vinyl or cassette master, pick 24-bit WAV."
+                    Text("Uses the file type picked above. Whole songs back to back, at their own level. " + (model.showsSides ? "For a vinyl or cassette master, pick 24-bit WAV."
                          : "The track list's times can be pasted into a YouTube description as chapters. 24-bit WAV gives the best quality."))
                         .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
                 }

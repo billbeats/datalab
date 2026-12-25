@@ -235,10 +235,10 @@ private struct LegendCard: View {
         case .export:
             note("Pick a place, and DataLab makes a new folder there with the songs numbered in order, their info and cover, and the artwork as its own file. Your own files are not changed.")
             items {
+                item("24-bit WAV", "Best quality, and already picked when the window opens. Keeps each song's sample rate.") { mono("WAV 24") }
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
-                item("24-bit WAV", "Keeps each song's sample rate.") { mono("WAV 24") }
-                item("All songs as one file", "Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
+                item("All songs as one file", "Works with all three file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
                 }
                 item("Side A and Side B as two files", "The same box when Side A / B is on, with one file for each side, for a vinyl or cassette master. Either way the songs run back to back at their own level, and trims are not cut.") {
