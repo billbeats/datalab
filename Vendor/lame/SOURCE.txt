@@ -1,0 +1,3 @@
+LAME 4.0, LGPL 2 or later, https://lame.sourceforge.io
+mpg123 1.33.7 (libmpg123), LGPL 2.1, https://www.mpg123.de
+Both are the unchanged static libraries from Homebrew (https://github.com/Homebrew/homebrew-core, formulas lame and mpg123).

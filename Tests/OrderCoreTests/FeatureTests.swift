@@ -1,0 +1,335 @@
+import AVFoundation
+import XCTest
+@testable import OrderCore
+
+final class FeatureTests: XCTestCase {
+    var folder: URL!
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+    override func tearDown() { try? FileManager.default.removeItem(at: folder) }
+
+    func wav(_ name: String, rate: Double = 44100, bits: Int = 16, seconds: Double = 1) throws -> URL {
+        let url = folder.appendingPathComponent(name)
+        let file = try AVAudioFile(forWriting: url, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: bits, AVLinearPCMIsFloatKey: false])
+        let n = Int(rate * seconds), b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: UInt32(n))!
+        b.frameLength = UInt32(n)
+        for i in 0..<n {
+            b.floatChannelData![0][i] = 0.5 * sin(Float(i) * 0.05)
+            b.floatChannelData![1][i] = 0.3 * sin(Float(i) * 0.031)
+        }
+        try file.write(from: b)
+        return url
+    }
+    func samples(_ url: URL) throws -> [Float] {
+        let r = try SongReader(url: url); var out: [Float] = []
+        while let b = try r.read() { for c in 0..<2 { out += UnsafeBufferPointer(start: b.floatChannelData![c], count: Int(b.frameLength)) } }
+        return out
+    }
+    func chunk(_ id: String, _ body: [UInt8]) -> Data {
+        Data(id.utf8) + Data((0..<4).map { UInt8(body.count >> (8 * $0) & 255) }) + body + Data(count: body.count % 2)
+    }
+    func addChunks(_ url: URL, _ extra: Data) throws {
+        var d = try Data(contentsOf: url) + extra
+        let n = d.count - 8
+        d.replaceSubrange(4..<8, with: (0..<4).map { UInt8(n >> (8 * $0) & 255) })
+        try d.write(to: url)
+    }
+
+    func testWavInfoRoundTripKeepsAudioAndOtherChunks() throws {
+        let url = try wav("a.wav"), before = try samples(url)
+        let info = Data("INFO".utf8) + chunk("INAM", Array("Old\0".utf8)) + chunk("ISFT", Array("Studio One\0".utf8))
+        try addChunks(url, chunk("bext", [1, 2, 3]) + chunk("LIST", [UInt8](info)))
+        var tag = try SongInfo.read(url)
+        XCTAssertEqual(tag[.title], "Old")
+        for f in TagField.allCases { tag[f] = "Tëst 🎹 \(f)" }
+        tag.cover = Data([0xff, 0xd8, 9])
+        try SongInfo.write(tag, to: url)
+        let back = try SongInfo.read(url), w = try WavFile(url: url)
+        XCTAssertTrue(back.matches(tag))
+        XCTAssertEqual(w.chunks.first { $0.id == "bext" }?.body, Data([1, 2, 3]))
+        XCTAssertNotNil(try Data(contentsOf: url).range(of: Data("Studio One".utf8)))
+        XCTAssertEqual(try samples(url), before)
+        tag[.title] = ""
+        try SongInfo.write(tag, to: url)
+        XCTAssertEqual(try SongInfo.read(url)[.title], "")
+        XCTAssertEqual(try WavFile(url: url).chunks.filter { $0.id == "LIST" }.count, 1)
+    }
+
+    func testUnfinishedWavIsLeftAlone() throws {
+        let url = try wav("a.wav")
+        let cut = try Data(contentsOf: url).dropLast(500)
+        try cut.write(to: url)
+        XCTAssertThrowsError(try SongInfo.write(ID3Tag(), to: url))
+        XCTAssertEqual(try Data(contentsOf: url), Data(cut))
+    }
+
+    func testNumbering() {
+        for (old, new) in ["3. Tomorrow": "5. Tomorrow", "03 - Tomorrow": "5. Tomorrow", "03 Tomorrow": "5. Tomorrow",
+                           "3.Tomorrow": "5. Tomorrow", "03_Tomorrow": "5. Tomorrow", "12) Tomorrow": "5. Tomorrow",
+                           "Tomorrow": "5. Tomorrow", "808 Dreams": "5. 808 Dreams", "24 Hours": "5. 24 Hours",
+                           "2-Step": "5. 2-Step", "7.5 Miles": "5. 7.5 Miles", "808 - Dreams": "5. 808 - Dreams",
+                           "4. 808 Dreams": "5. 808 Dreams", "4. 24 Hours": "5. 24 Hours", "1999": "5. 1999", "7": "5. 7"] {
+            XCTAssertEqual(numberedName(old, place: 5), new)
+        }
+        let list = (1...10).map { String(format: "%02d Song", $0) }
+        XCTAssertEqual(numberedName("10 Song", place: 1, among: list), "1. Song")
+        XCTAssertEqual(numberedName("24 Hours", place: 1, among: list), "1. 24 Hours")
+        XCTAssertEqual(numberedName("24 Hours", place: 1, replace: true), "1. Hours")
+        XCTAssertEqual(numberedName("9. Lives", place: 1, replace: false), "1. 9. Lives")
+    }
+
+    func testRenameAllSwapsAndNeverOverwrites() throws {
+        func at(_ n: String) -> URL { folder.appendingPathComponent(n) }
+        for n in ["1. X.wav", "2. X.wav", "c.wav"] { try Data(n.utf8).write(to: at(n)) }
+        XCTAssertThrowsError(try renameAll([(at("1. X.wav"), at("z.wav")), (at("2. X.wav"), at("c.wav"))]))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: at("1. X.wav").path))
+        try renameAll([(at("1. X.wav"), at("2. X.wav")), (at("2. X.wav"), at("1. X.wav"))])
+        XCTAssertEqual(try String(contentsOf: at("1. X.wav"), encoding: .utf8), "2. X.wav")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["1. X.wav", "2. X.wav", "c.wav"])
+    }
+
+    func testExports() throws {
+        let source = try wav("s.wav", rate: 48000, bits: 24, seconds: 3)
+        var tag = ID3Tag(); tag[.title] = "Hello"; tag.cover = Data([0xff, 0xd8, 1])
+        try SongInfo.write(tag, to: source)
+        let original = try Data(contentsOf: source)
+        for kind in ExportKind.allCases {
+            let out = folder.appendingPathComponent("\(kind.rawValue).\(kind.fileExtension)")
+            XCTAssertTrue(try exportSong(source, as: kind, to: out))
+            let f = try AVAudioFile(forReading: out)
+            XCTAssertEqual(f.fileFormat.sampleRate, kind == .cd ? 44100 : 48000)
+            XCTAssertEqual(Double(f.length) / f.fileFormat.sampleRate, 3, accuracy: 0.002, kind.rawValue)
+            XCTAssertTrue(try SongInfo.read(out).matches(tag))
+            if kind == .wav24 { XCTAssertEqual(try samples(out), try samples(source)) }
+        }
+        XCTAssertEqual(try Data(contentsOf: source), original)
+    }
+
+    func testCDSourcePassesThroughExactly() throws {
+        let source = try wav("s.wav"), out = folder.appendingPathComponent("o.wav")
+        try exportSong(source, as: .cd, to: out)
+        XCTAssertEqual(try samples(out), try samples(source))
+    }
+
+    func testExportFolderIsAlwaysNew() throws {
+        XCTAssertEqual(try makeExportFolder(.cd, in: folder).lastPathComponent, "CD WAV")
+        XCTAssertEqual(try makeExportFolder(.cd, in: folder).lastPathComponent, "CD WAV 2")
+    }
+
+    func testAlbumInfoChangesOnlyWhatWasEdited() throws {
+        let a = try wav("a.wav"), b = try wav("b.wav")
+        var one = ID3Tag(), two = ID3Tag()
+        one[.title] = "One"; one[.track] = "1"; one[.artist] = "Someone"; one[.album] = "Old"; one[.lyrics] = "la"; one[.genre] = "Rap"
+        two[.title] = "Two"; two[.track] = "2"; two[.artist] = "Someone feat. X"; two[.album] = "Old"; two[.isrc] = "US1"; two[.genre] = "Rap"
+        two.cover = Data([0xff, 0xd8, 1])
+        try SongInfo.write(one, to: a); try SongInfo.write(two, to: b)
+        let info = AlbumInfo([one, two])
+        XCTAssertEqual(info.mixed, [.artist]); XCTAssertTrue(info.mixedCover)
+        XCTAssertEqual(info.shared[.album], "Old")
+        var edit = info.shared
+        XCTAssertFalse(info.hasChanges(in: edit))
+        edit[.album] = "New"; edit[.year] = "2026"; edit[.genre] = ""
+        for url in [a, b] { try info.write(edit, to: url) }
+        for var (url, want) in [(a, one), (b, two)] {
+            want[.album] = "New"; want[.year] = "2026"; want[.genre] = ""
+            XCTAssertTrue(try SongInfo.read(url).matches(want))
+        }
+        edit.cover = Data([0xff, 0xd8, 7])
+        for url in [a, b] { try info.write(edit, to: url); XCTAssertEqual(try SongInfo.read(url).cover, edit.cover) }
+    }
+
+    func testTitlesAndSides() {
+        XCTAssertEqual(titleFromName("1. Tomorrow"), "Tomorrow")
+        XCTAssertEqual(titleFromName("24 Hours"), "24 Hours")
+        XCTAssertEqual(titleFromName("4. 24 Hours"), "24 Hours")
+        XCTAssertEqual(balancedSplit([48, 154, 164, 158, 170, 130, 145, 187, 180, 220]), 6)
+        XCTAssertEqual(balancedSplit([500, 10, 10]), 1)
+        XCTAssertEqual(balancedSplit([10, 10, 500]), 2)
+        XCTAssertEqual(balancedSplit([10]), 1)
+    }
+
+    func testExportSetsTitleAndSavesArtwork() throws {
+        let a = try wav("a.wav"), b = try wav("b.wav")
+        var tag = ID3Tag(); tag[.title] = "Stale"; tag[.artist] = "Me"; tag.cover = Data([0x89, 0x50, 4, 5])
+        try SongInfo.write(tag, to: a)
+        let out = folder.appendingPathComponent("o.mp3"), copy = folder.appendingPathComponent("p.mp3")
+        XCTAssertTrue(try exportSong(a, as: .mp3, to: out, title: "Fresh"))
+        XCTAssertTrue(try exportSong(out, as: .mp3, to: copy, title: "Fresher"))
+        XCTAssertEqual(try SongInfo.read(out)[.title], "Fresh")
+        XCTAssertEqual(try SongInfo.read(copy)[.title], "Fresher")
+        XCTAssertEqual(try SongInfo.read(copy)[.artist], "Me")
+        XCTAssertEqual(try SongInfo.read(a)[.title], "Stale")
+        XCTAssertEqual(try exportCovers([(b, "b")], to: folder), [])
+        let one = try exportCovers([(a, "a"), (b, "b"), (out, "o")], to: folder)
+        XCTAssertEqual(one.map(\.lastPathComponent), ["Cover.png"])
+        XCTAssertEqual(try Data(contentsOf: one[0]), tag.cover)
+        tag.cover = Data([0xff, 0xd8, 9]); try SongInfo.write(tag, to: b)
+        XCTAssertEqual(try exportCovers([(a, "1. A"), (b, "2. B")], to: folder).map(\.lastPathComponent), ["Cover - 1. A.png", "Cover - 2. B.jpg"])
+    }
+
+    func testTempoAndKey() throws {
+        // A click at 92 BPM over an A minor chord.
+        let url = folder.appendingPathComponent("t.wav"), rate = 44100.0, n = Int(rate * 24)
+        try autoreleasepool {
+            let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate,
+                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false])
+            let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: UInt32(n))!
+            b.frameLength = UInt32(n)
+            for i in 0..<n {
+                let t = Double(i) / rate, since = t.truncatingRemainder(dividingBy: 60 / 92)
+                let chord = [110.0, 220, 261.63, 329.63].reduce(0) { $0 + sin(2 * .pi * $1 * t) } * 0.08
+                b.floatChannelData![0][i] = Float(chord + exp(-since * 90) * 0.5 * Double.random(in: -1...1))
+            }
+            try file.write(from: b)
+        }
+        let heard = try detectTempoKey(url)
+        XCTAssertEqual(heard.bpm, 92); XCTAssertEqual(heard.key, "Am")
+        XCTAssertNil(try detectTempoKey(try wav("short.wav")).bpm)
+    }
+
+    func testFillsOnlyEmptyFields() throws {
+        let a = try wav("fa.wav"), b = try wav("fb.wav"), out = folder.appendingPathComponent("f.mp3")
+        var tag = ID3Tag(); tag[.artist] = "Me"; tag[.key] = "Fm"
+        try SongInfo.write(tag, to: a)
+        let fill: [TagField: String] = [.bpm: "82", .key: "Bbm"]
+        XCTAssertTrue(try exportSong(a, as: .mp3, to: out, fill: fill))
+        XCTAssertEqual(try SongInfo.read(out)[.bpm], "82"); XCTAssertEqual(try SongInfo.read(out)[.key], "Fm")
+        XCTAssertEqual(try SongInfo.read(a)[.bpm], "")
+        let info = AlbumInfo([try SongInfo.read(a), try SongInfo.read(b)])
+        for url in [a, b] { try info.write(info.shared, fill: fill, to: url) }
+        XCTAssertEqual(try SongInfo.read(a)[.key], "Fm"); XCTAssertEqual(try SongInfo.read(b)[.key], "Bbm")
+        XCTAssertEqual(try SongInfo.read(a)[.artist], "Me"); XCTAssertEqual(try SongInfo.read(b)[.bpm], "82")
+    }
+
+    func testSetChangesOneField() throws {
+        let a = try wav("s.wav")
+        var tag = ID3Tag(); tag[.artist] = "Old"; tag[.album] = "Keep"; tag.cover = Data([0xff, 0xd8, 1])
+        try SongInfo.write(tag, to: a)
+        try AlbumInfo.set(.artist, to: "Noir Grime", in: a)
+        let now = try SongInfo.read(a)
+        XCTAssertEqual(now[.artist], "Noir Grime"); XCTAssertEqual(now[.album], "Keep"); XCTAssertEqual(now.cover, tag.cover)
+        let new = Data([0x89, 0x50, 7, 7])
+        try AlbumInfo.setCover(new, in: a)
+        XCTAssertEqual(try SongInfo.read(a).cover, new); XCTAssertEqual(try SongInfo.read(a)[.artist], "Noir Grime")
+        let stamp = try FileManager.default.attributesOfItem(atPath: a.path)[.systemFileNumber] as? Int
+        try AlbumInfo.set(.artist, to: "Noir Grime", in: a)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: a.path)[.systemFileNumber] as? Int, stamp)
+    }
+
+    func testTrackNumbers() throws {
+        XCTAssertEqual(trackNumber(3, of: 10, was: ""), "3")
+        XCTAssertEqual(trackNumber(3, of: 10, was: "7"), "3")
+        XCTAssertEqual(trackNumber(3, of: 10, was: "7/12"), "3/10")
+        let a = try wav("n.wav"), out = folder.appendingPathComponent("n.mp3")
+        var tag = ID3Tag(); tag[.track] = "9"; tag[.artist] = "Me"
+        try SongInfo.write(tag, to: a)
+        XCTAssertTrue(try exportSong(a, as: .mp3, to: out, track: "2"))
+        XCTAssertEqual(try SongInfo.read(out)[.track], "2"); XCTAssertEqual(try SongInfo.read(a)[.track], "9")
+        let info = AlbumInfo([tag])
+        try info.write(info.shared, to: a); XCTAssertEqual(try SongInfo.read(a)[.track], "9")
+        try info.write(info.shared, track: "4", to: a); XCTAssertEqual(try SongInfo.read(a)[.track], "4")
+    }
+
+    func tone(_ name: String, hz: Double, left: Float, right: Float, seconds: Double = 6) throws -> URL {
+        let url = folder.appendingPathComponent(name), n = Int(48000 * seconds)
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings), b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(n))!
+        b.frameLength = UInt32(n)
+        for i in 0..<n {
+            let v = Float(sin(2 * .pi * hz * Double(i) / 48000 + .pi / 4))
+            b.floatChannelData![0][i] = v * left; b.floatChannelData![1][i] = v * right
+        }
+        try file.write(from: b)
+        return url
+    }
+
+    func testMixReadings() throws {
+        // A quarter of the sample rate at 45 degrees: samples reach 0.707 of the real peak.
+        let peak = try analyze(tone("p.wav", hz: 12000, left: 0.5, right: 0.5)).mix
+        XCTAssertEqual(try XCTUnwrap(peak.truePeak), -6.02, accuracy: 0.2)
+        let same = try analyze(tone("s.wav", hz: 1000, left: 0.5, right: 0.5)).mix
+        XCTAssertNil(same.width); XCTAssertEqual(try XCTUnwrap(same.correlation), 1, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(same.monoLoss), 0, accuracy: 0.01); XCTAssertEqual(try XCTUnwrap(same.range), 0, accuracy: 0.1)
+        // Mean square 0.125 over two octaves, against the song's own loudness.
+        XCTAssertEqual(try XCTUnwrap(same.bands[Band.mid.rawValue]), 10 * log10(0.125 / 2) - same.loudness!, accuracy: 0.1)
+        let left = try analyze(tone("l.wav", hz: 80, left: 0.5, right: 0)).mix
+        XCTAssertEqual(try XCTUnwrap(left.width), 0, accuracy: 0.01); XCTAssertEqual(try XCTUnwrap(left.monoLoss), 3.01, accuracy: 0.05)
+        let flipped = try analyze(tone("f.wav", hz: 80, left: 0.5, right: -0.5)).mix
+        XCTAssertEqual(try XCTUnwrap(flipped.lowEnd), -1, accuracy: 0.001)
+        XCTAssertTrue(mixNotes(flipped, against: same).contains { $0.about == .lowEnd && $0.serious })
+    }
+
+    func testMixNotesFlagTheOddSongOut() {
+        var a = Mix(); a.loudness = -9; a.punch = 8; a.truePeak = -1.5; a.bands = [1, 2, 3, 4, 5, 6]
+        var b = a; b.loudness = -12; b.bands[0] = 5; b.punch = 5
+        let rest = middleMix([a, a, b])
+        XCTAssertEqual(rest.loudness, -9); XCTAssertEqual(mixNotes(a, against: rest), [])
+        let notes = mixNotes(b, against: rest)
+        XCTAssertEqual(notes.map(\.about), [.loudness, .band(.sub), .punch]); XCTAssertEqual(notes.map(\.serious), [true, true, false])
+        XCTAssertTrue(notes[0].text.contains("3.0 LU quieter"))
+    }
+
+    func testTrimLeavesTheRestOutOfTheReading() throws {
+        // A quiet intro of 5 seconds, then 10 loud seconds.
+        let url = folder.appendingPathComponent("trim.wav"), format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+        try autoreleasepool {
+            let file = try AVAudioFile(forWriting: url, settings: format.settings), b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 720_000)!
+            b.frameLength = 720_000
+            for i in 0..<720_000 { for c in 0..<2 { b.floatChannelData![c][i] = Float(sin(2 * .pi * 1000 * Double(i) / 48000)) * (i < 240_000 ? 0.25 : 0.5) } }
+            try file.write(from: b)
+        }
+        var song = try analyze(url)
+        let loud = try measurePart(url, 5...15), quiet = try measurePart(url, 0...5)
+        XCTAssertEqual(loud.integrated! - quiet.integrated!, 6.02, accuracy: 0.05)
+        XCTAssertLessThan(song.integrated!, loud.integrated! - 0.5)
+        XCTAssertEqual(quiet.peakDB, -12.04, accuracy: 0.05)
+        song.trimmed = loud
+        XCTAssertEqual(song.integrated, loud.integrated); XCTAssertEqual(song.mix, loud.mix); XCTAssertEqual(song.duration, 15, accuracy: 0.01)
+        XCTAssertEqual(song.shape.count, 150)
+    }
+
+    func testAlbumLoudnessIsAllSongsAsOne() throws {
+        let a = try analyze(tone("a.wav", hz: 1000, left: 0.5, right: 0.5)), b = try analyze(tone("b.wav", hz: 1000, left: 0.25, right: 0.25))
+        let both = try XCTUnwrap(gatedLoudness(a.reading.blocks + b.reading.blocks))
+        // Equal lengths: the average of the two powers.
+        XCTAssertEqual(both, a.integrated! + 10 * log10((1 + 0.25) / 2), accuracy: 0.02)
+        XCTAssertNil(gatedLoudness([]))
+    }
+
+    func testToneCurveAndWidths() throws {
+        let mix = try analyze(tone("t.wav", hz: 1016, left: 0.5, right: 0.5)).mix   // point 34
+        XCTAssertEqual(mix.tone.indices.max { mix.tone[$0]! < mix.tone[$1]! }, 34)
+        XCTAssertEqual(mix.tone[34]!, 10 * log10(0.125 * 6) - mix.loudness!, accuracy: 0.2)
+        XCTAssertEqual(mix.widths[Band.mid.rawValue]!, monoFloor, accuracy: 0.01)
+        let side = try analyze(tone("side.wav", hz: 1016, left: 0.5, right: 0)).mix
+        XCTAssertEqual(side.widths[Band.mid.rawValue]!, 0, accuracy: 0.01)
+
+        var flat = Mix(), odd = Mix()
+        flat.tone = toneHz.map { _ in -10 }
+        odd.tone = toneHz.indices.map { (10...15).contains($0) ? -2 : (40...43).contains($0) ? -20 : -10 }
+        let range = toneRange([flat, flat, flat, flat, flat, odd])
+        XCTAssertEqual(range[0], -13 ... -7); XCTAssertEqual(toneSpans(flat.tone, outside: range), [])
+        let spans = toneSpans(odd.tone, outside: range)
+        XCTAssertEqual(spans.map(\.over), [-7, 5]); XCTAssertTrue(spans[1].hz.contains(toneHz[12])); XCTAssertTrue(spans[0].hz.contains(toneHz[41]))
+    }
+
+    func testGoalsAgreeWithTheNotes() {
+        var a = Mix(); a.loudness = -9; a.punch = 8; a.truePeak = -1.5; a.range = 2; a.width = -15; a.bands = [1, 2, 3, 4, 5, 6]
+        var b = a; b.loudness = -12; b.truePeak = 0.4; b.range = 8; b.width = -20; b.bands[0] = 5; b.punch = 5; b.lowEnd = -0.5
+        let abouts: [MixNote.About] = [.loudness, .truePeak, .punch, .range, .width, .lowEnd] + Band.allCases.map { .band($0) }
+        for about in abouts {
+            XCTAssertNil(goal(about, a, against: a)?.fix)
+            XCTAssertEqual(goal(about, b, against: a)?.note, mixNotes(b, against: a).first { $0.about == about })
+        }
+        XCTAssertEqual(goal(.loudness, b, against: a)?.good.hasPrefix("-10.0 to -8.0 LUFS"), true)
+        XCTAssertEqual(goal(.range, b, against: a)?.good.hasPrefix("0.0 to 5.0 LU"), true)
+        XCTAssertEqual(goal(.loudness, b, against: a)?.fix?.contains("Bring it up about 3.0 dB"), true)
+        XCTAssertEqual(goal(.truePeak, b, against: nil)?.fix?.contains("ceiling to -1 dBTP"), true)
+        XCTAssertNil(goal(.loudness, b, against: nil)); XCTAssertNil(goal(.band(.sub), b, against: nil))
+        XCTAssertEqual(goal(.band(.sub), b, against: a)?.note?.serious, true); XCTAssertNil(goal(.band(.bass), b, against: a)?.note)
+    }
+}

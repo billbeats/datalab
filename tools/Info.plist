@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>DataLab</string>
+<key>CFBundleExecutable</key><string>DataLab</string>
+<key>CFBundleIdentifier</key><string>com.noirgrime.orderlab</string>
+<key>CFBundleIconFile</key><string>DataLab</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSQuitAlwaysKeepsWindows</key><false/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>LSHandlerRank</key><string>None</string>
+<key>LSItemContentTypes</key><array><string>public.audio</string><string>public.folder</string></array>
+</dict></array>
+</dict></plist>

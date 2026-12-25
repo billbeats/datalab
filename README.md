@@ -1,0 +1,56 @@
+# DataLab
+
+A Mac app for working out the order of an album. [Download the newest version](https://github.com/billbeats/datalab/releases/latest), open the .dmg and drag DataLab to Applications. It needs an Apple silicon Mac with macOS 26 or later.
+
+Drop in MP3 or WAV songs, drag them into order, and hear the run play back to back with an output meter and LUFS readings. The list is never saved: quitting clears it.
+
+The pencil on a song (or Cmd+I) renames its file on disk and, for MP3s and WAVs, edits the info and cover inside the file. The audio data is not re-encoded, and tags DataLab doesn't show are kept. WAVs get both a LIST INFO and an `id3 ` chunk.
+
+**Album Info** (Shift+Cmd+I) writes shared info (artist, album, year, cover and so on) into every song at once. Only boxes you change are written; title, track, composer, BPM, key, ISRC and lyrics stay per song.
+
+**Album cover, album and artist** at the top show what the songs' info says, and stay blank when it has none. Typing there and pressing Return (or clicking away) saves it into every song. Escape cancels, and an emptied box goes back to what it was; removing a name or cover is done in Album Info. Clicking the cover shows it large above the play controls (Escape, Close or a click puts it away). Right-click it for Change Album Cover, or drop a picture on it; either saves the picture into every song.
+
+**Themes** are StemLab's: Shift-click the logo in the bottom left to step through NOIR GRIME, GOLDBRICK HEAVYWEIGHTS, SUPER BEAT BOY, NIGHT DRIVE, TAPE ROOM, TERMINAL, CRATE DIGGER, DAYLIGHT, HIGH CONTRAST and back. The choice is kept after quitting; it and the wave size are the only things the app remembers. The loudness colors mean the same in every theme, and are darker on the two light ones. The art is in `Themes`. The Night Drive poster is not included; a `night-drive.jpg` in `~/Library/Application Support/DataLab` is shown if there is one.
+
+**Track numbers** follow the song order. They are written by a save from the pencil window or Album Info, and into exports. After that, moving songs corrects the numbers in the files that have one, two seconds after the last move. Adding or removing songs never writes by itself, so clearing out the list can't renumber an album. A song alone in the list keeps its number.
+
+**Heat waves** color each moment by its loudness over about 3.5 seconds against the album's: blue is quieter, green level, then yellow, orange and red. **Narrow, Regular and Fat** size every wave, as in StemLab, and the choice is kept after quitting. **Album average** at the top is the loudness of all the songs played as one (checked against ffmpeg on a joined album). Trims count in both. **Remove from Album Average**, in a song's right-click menu and the Songs menu, or the Skit box in Compare, marks it [skit] in red and leaves it out of the album average and out of the middle that the others are compared with. It still plays and exports.
+
+**The playhead** moves with a click or drag in the bottom waves, in the wave of any song in the list, or in the song detail. Songs are dragged into order by the rest of their row. **The picked song follows the playhead**: clicking or dragging in a wave, or one song running into the next, picks that song and scrolls the list to it. An open Trim, or several picked songs, stay put when the next song starts by itself.
+
+**Song detail** (Cmd+D, or click or drag the divider beside the list) shows the picked song: gain to match the middle of the list, loudness, peak, bass and sub, a large heat wave, the tonal map and the stereo width. The tonal map draws the song over the range the list sits in: the middle 60% of the songs and at least 3 dB either side of the middle one. Above it is too hot, below it too quiet. Width is the sides against the center in each tone range.
+
+**Trim** in the song detail has handles that leave an intro or outro out of every reading, Compare and the album average included. The file, playback and exports stay whole. Trims last until the song is removed or the app quits.
+
+**Compare** (Cmd+K) swaps the song list for a table of how the songs measure up: loudness, true peak, punch, loudness range, stereo width and six tone ranges, with notes on what stands out. The measurements, limits and advice come from MasterLab; songs are compared with the middle of the list. Playback keeps going.
+
+**Tempo and key** are worked out from the sound when songs are dropped in and fill in the BPM and Key boxes. They go into the file when it is saved from the pencil window or Album Info, and into exports. A value already in the file, such as one Serato wrote, always wins, and a box emptied by hand stays empty. The key comes from [libkeyfinder](https://github.com/mixxxdj/libkeyfinder), the detector in the Mixxx DJ app, and the tempo from StemLab's method. Serato's own method is private, so both were checked against songs Serato had analyzed: the key matched in 11 of 16 (StemLab's method matched 5) and the tempo in 22 of 26. Against 40 finished mixes with a session tempo and key: tempo 35, key 18.
+
+
+Titles come from the file names, without the place number. They are written when info is saved and on every export, not when a song is dropped in. A title typed by hand is kept until the app quits.
+
+**Side A / B** splits the wave view into the two sides of a record or tape, as even as possible unless a last song for side A is picked.
+
+**Number Files** renames the files to match the order (`1. Tomorrow`), after a preview, replacing an old track number if there is one. Undo Numbering puts the names back. **Export** converts the whole list into a new `CD WAV` (16-bit, 44.1 kHz), `MP3 320` or `WAV 24-bit` folder in the place you pick. Originals are untouched, MP3s are copied as is for the MP3 export, info and cover carry over, and the artwork is also saved as its own file at full size.
+
+- Build: `tools/build_app.sh` makes `build/DataLab.app` (Apple silicon, macOS 26 or later, because the MP3 encoder in `Vendor/lame` was built for that).
+- Test: `swift test`. To print readings for real files: `DATALAB_FILES=/folder swift test --filter FileCheck`.
+- `DATALAB_MUTE=1` in the environment runs the app silently, with meters still working.
+
+Songs are joined into one continuous stream at the sample rate of the song playback started from, so songs at the same rate join sample for sample. Mono files are measured as heard on both speakers, 3 LU above tools that count one channel.
+
+MP3 encoding uses LAME (LGPL) and mpg123, copied from Homebrew into `Vendor/lame` and linked into the app, so Homebrew isn't needed to run it.
+
+**The ? button** (Cmd+?) turns the mouse into a question mark. Whatever is under it explains itself, and readings also show the range to aim for and what to do when they are off. The ranges come from the same limits as Compare, set around the middle of the list. Clicks are paused apart from the play controls. Esc or another click on ? leaves the mode.
+
+The boxes beside the output meter show the loudness now, and the loudness, peak, stereo width and bass (against the middle of the list) of the whole song that is playing.
+
+**Light on power**: with nothing playing the app does no work at all, and two seconds after a pause it lets go of the sound output and the song file. The level bars (`LevelBars.swift`) are layers moved directly by the model, outside the SwiftUI layout. Loudness numbers change 6 times a second and clocks 5. While the window is hidden or covered it only feeds the music. Set `DATALAB_SHOWN=1` to measure a covered window as if it were in view.
+
+**Updates**: DataLab looks at this repository's newest release at launch, and from Check for Updates in the DataLab menu. When there is a newer version it shows a bar with an Update button, and downloads nothing before that is pressed. `latest.json` has to be signed with DataLab's key and the app inside with the developer's Apple ID, or the update is refused.
+
+To make a release, set the version in `tools/Info.plist` and run `tools/make_release.sh "What's new"`. It signs the app, has Apple notarize it and leaves the files in `build/release`. Then upload the .dmg, .zip, `latest.json` and `latest.json.sig` to a GitHub release tagged with the version, such as `v1.2`. The source of that version has to be pushed with the same tag.
+
+## License
+
+DataLab's source is under the [GNU General Public License, version 3](LICENSE), because it includes [libkeyfinder](https://github.com/mixxxdj/libkeyfinder) (GPL 3). LAME and mpg123 are LGPL (`Vendor/lame`), and the VT323 font is under the Open Font License (`Themes`). The logos and names of DataLab, NOIR GRIME, GOLDBRICK HEAVYWEIGHTS and SUPER BEAT BOY belong to their owners and are not covered by the GPL.
