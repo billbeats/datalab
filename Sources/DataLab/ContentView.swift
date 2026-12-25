@@ -125,6 +125,7 @@ struct ContentView: View {
             }
           }
           .overlay { CoverView(model: model) }
+          .overlay { LegendLayer() }
             Divider().overlay(Color.line)
             Transport(model: model)
         }
@@ -137,7 +138,8 @@ struct ContentView: View {
         .fontWeight(Look.shared.theme == .highContrast ? .semibold : nil)
         .overlay { HelpLayer() }
         .overlay { ThemeSplash() }
-        .onChange(of: Help.shared.on) { if Help.shared.on { focus = nil; model.showingCover = false } }
+        .onChange(of: Help.shared.on) { if Help.shared.on { focus = nil; model.showingCover = false; Look.shared.legend = false } }
+        .onChange(of: Look.shared.legend) { if Look.shared.legend { focus = nil; model.showingCover = false } }
         .onChange(of: model.busy) { if model.busy { Help.shared.stop() } }
         .overlay { if dropping { Rectangle().strokeBorder(Color.accent, lineWidth: 2).allowsHitTesting(false) } }
     }

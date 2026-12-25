@@ -52,6 +52,7 @@ struct DataLabApp: App {
             }
             CommandGroup(replacing: .help) {
                 Button("Explain What I Point At") { Help.shared.toggle() }.keyboardShortcut("?")
+                Button("Legend") { Help.shared.stop(); Look.shared.legend.toggle() }
             }
             CommandMenu("Songs") { SongCommands(model: delegate.model) }
         }

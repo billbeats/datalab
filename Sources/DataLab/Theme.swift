@@ -129,6 +129,8 @@ struct WaveSizePicker: View {
     var waves = WaveSize(rawValue: UserDefaults.standard.string(forKey: "waves") ?? "") ?? .regular {
         didSet { UserDefaults.standard.set(waves.rawValue, forKey: "waves") }
     }
+    /// The legend is open.
+    var legend = false
     /// Counts the changes, so each one plays its pop-up.
     private(set) var changes = 0
 
@@ -221,7 +223,7 @@ extension Font {
     }
 }
 
-/// The logo in the bottom bar. Shift-click it for the next theme, the same as in StemLab.
+/// The logo in the bottom bar. A click opens the legend and Shift-click goes to the next theme, the same as in StemLab.
 struct ThemeLogo: View {
     @State private var over = false
 
@@ -249,11 +251,11 @@ struct ThemeLogo: View {
         .background { RoundedRectangle(cornerRadius: 8).fill(over ? Color.panel2 : .clear).padding(-5) }
         .contentShape(Rectangle())
         .onHover { over = $0 }
-        .overlay { ShiftClick { look.next() } }
-        .explain("DataLab", "Shift-click the logo to go to the next theme.").help("Shift-click to change the theme")
+        .overlay { LogoClick { shift in if shift { look.next() } else { look.legend.toggle() } } }
+        .explain("DataLab", "Click the logo for the legend, which explains every button, number and color. Shift-click it to go to the next theme.").help("Click for the legend, Shift-click to change the theme")
         .accessibilityElement(children: .ignore).accessibilityLabel("DataLab logo").accessibilityAddTraits(.isButton)
         .accessibilityValue("Theme: \(look.theme == .standard ? "standard" : look.theme.name)")
-        .accessibilityHint("Changes the theme").accessibilityAction { look.next() }
+        .accessibilityHint("Opens the legend").accessibilityAction { look.legend.toggle() }.accessibilityAction(named: "Next theme") { look.next() }
     }
 }
 
@@ -283,14 +285,14 @@ private struct NameShape: Shape {
     }
 }
 
-/// Runs its action when it is clicked with Shift held down.
-private struct ShiftClick: NSViewRepresentable {
-    let action: @MainActor () -> Void
+/// Runs its action on a click, saying whether Shift was held down.
+private struct LogoClick: NSViewRepresentable {
+    let action: @MainActor (Bool) -> Void
 
     final class Catcher: NSView {
-        var action: (@MainActor () -> Void)?
+        var action: (@MainActor (Bool) -> Void)?
         override func mouseDown(with event: NSEvent) {
-            if event.modifierFlags.contains(.shift) { action?() } else { super.mouseDown(with: event) }
+            action?(event.modifierFlags.contains(.shift))
         }
     }
     func makeNSView(context: Context) -> Catcher { Catcher() }
