@@ -273,16 +273,19 @@ final class VideoPicture: @unchecked Sendable {
         c.draw(layer.image, in: layer.rect)
         c.restoreGState()
 
-        // How far along the album is, with a gap at each song.
-        for (i, start) in sound.starts.enumerated() {
-            let end = i + 1 < sound.starts.count ? sound.starts[i + 1] : sound.length
-            let a = start / sound.length * W, e = end / sound.length * W, seg = CGRect(x: a + 2, y: 10, width: max(1, e - a - 4), height: 8)
-            c.setFillColor(colors.text.copy(alpha: 0.28)!); c.fill(seg)
-            if t > start { c.setFillColor(colors.accent); c.fill(CGRect(x: seg.minX, y: seg.minY, width: seg.width * min(1, (t - start) / (end - start)), height: seg.height)) }
-        }
+        progress(c, t, width: W, y: 10, height: 8, gap: 4)
         if p.light < 1 { c.setFillColor(CGColor(gray: 0, alpha: 1 - p.light)); c.fill(CGRect(x: 0, y: 0, width: W, height: H)) }
     }
 
+    /// How far along the album is, with a gap at each song.
+    private func progress(_ c: CGContext, _ t: Double, width: Double, y: Double, height: Double, gap: Double) {
+        for (i, start) in sound.starts.enumerated() {
+            let end = i + 1 < sound.starts.count ? sound.starts[i + 1] : sound.length
+            let a = start / sound.length * width, e = end / sound.length * width, seg = CGRect(x: a + gap / 2, y: y, width: max(1, e - a - gap), height: height)
+            c.setFillColor(colors.text.copy(alpha: 0.28)!); c.fill(seg)
+            if t > start { c.setFillColor(colors.accent); c.fill(CGRect(x: seg.minX, y: seg.minY, width: seg.width * min(1, (t - start) / (end - start)), height: seg.height)) }
+        }
+    }
     private func glow(_ c: CGContext, _ at: CGPoint, _ radius: Double, _ alpha: Double) {
         let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [colors.accent.copy(alpha: alpha)!, colors.accent.copy(alpha: 0)!] as CFArray, locations: [0, 1])!
         c.drawRadialGradient(g, startCenter: at, startRadius: 0, endCenter: at, endRadius: radius, options: [])
@@ -300,7 +303,7 @@ final class VideoPicture: @unchecked Sendable {
         c.setFillColor(color); c.addPath(path); c.fillPath()
     }
 
-    /// The picture for the video's thumbnail, 3840 × 2160: tilted cover, names, a tag for a whole record, and a faint wave.
+    /// The picture for the video's thumbnail, 3840 × 2160: tilted cover, names, a tag for a whole record, a faint wave, and the progress bar at 30%.
     func thumbnail() -> CGImage {
         let c = canvas(3840, 2160)
         c.interpolationQuality = .high
@@ -310,6 +313,7 @@ final class VideoPicture: @unchecked Sendable {
         glow(c, CGPoint(x: 380, y: 360), 620, 0.7)
         bars(c, sound.levels(sound.fullest), CGRect(x: 20, y: 60, width: 1300, height: 600), colors.text.copy(alpha: 0.13)!, shadow: false)
         c.saveGState(); c.translateBy(x: 372, y: 360); c.rotate(by: 6 * .pi / 180); drawCover(c, CGRect(x: -294, y: -294, width: 588, height: 588), shadow: 46 * 3); c.restoreGState()
+        progress(c, sound.length * 0.3, width: 1280, y: 0, height: 14, gap: 4)
 
         let x = 744.0, width = 492.0, name = album
         let b = fit(name, width: width, height: 380, most: 3, font: heavy), small = artist.isEmpty ? 0 : min(58, width / line(artist, 100, bold).width * 100)
