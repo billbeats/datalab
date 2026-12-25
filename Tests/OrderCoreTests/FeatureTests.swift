@@ -257,6 +257,11 @@ final class FeatureTests: XCTestCase {
         let a = try wav("s.wav")
         var tag = ID3Tag(); tag[.artist] = "Old"; tag[.album] = "Keep"; tag.cover = Data([0xff, 0xd8, 1])
         try SongInfo.write(tag, to: a)
+        // A full date stays when only its year is given again.
+        var dated = try SongInfo.read(a); dated[.year] = "2026-12-23"; try SongInfo.write(dated, to: a)
+        try AlbumInfo.set(.year, to: "2026", in: a); XCTAssertEqual(try SongInfo.read(a)[.year], "2026-12-23")
+        try AlbumInfo.set(.year, to: "2027", in: a); XCTAssertEqual(try SongInfo.read(a)[.year], "2027")
+        dated[.year] = ""; try SongInfo.write(dated, to: a)
         try AlbumInfo.set(.artist, to: "Noir Grime", in: a)
         let now = try SongInfo.read(a)
         XCTAssertEqual(now[.artist], "Noir Grime"); XCTAssertEqual(now[.album], "Keep"); XCTAssertEqual(now.cover, tag.cover)

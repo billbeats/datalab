@@ -130,6 +130,7 @@ private struct LegendCard: View {
                     if let cover = NSApp.applicationIconImage { Image(nsImage: cover).resizable().frame(width: 34, height: 34) }
                 }
                 item("Album and artist name", "Click to edit. Return saves the name into every song. It is blank when the files don't have one.") { Text("Album name").font(.head(20, .heavy)).lineLimit(1) }
+                item("Genre and year", "Saved into every song, like the names. Type a genre or pick one from the arrow. The video shows both under the artist.") { chip("Hip-Hop") }
                 item("Compare", "Swaps the list for a table of how the songs measure up. Song List goes back.") { chip("Compare") }
                 item("Album Info", "Fills in the same artist, album, year and so on for every song at once.") { chip("Album Info…") }
                 item("Number Files", "Puts each song's place at the start of its file name, and replaces an old number. Undo Numbering puts the names back.") { chip("Number Files…") }
@@ -238,7 +239,7 @@ private struct LegendCard: View {
                 item("24-bit WAV", "Best quality, and already picked when the window opens. Keeps each song's sample rate.") { mono("WAV 24") }
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
                 item("High Quality MP3", "320 kbps. Songs that are already MP3s are copied as they are.") { mono("MP3 320") }
-                item("YouTube Video", "One MP4 of all the songs with the cover, a wave that moves with the sound, and each song's title, artist, genre and year. Set the genre and year in Album Info. The background breathes with the bass, and the cover kicks the old title away at each song change. Colors come from the cover. Pick Wide, Square or Tall. Each song is a chapter in the file, and a thumbnail is saved beside it.") { mono("MP4") }
+                item("YouTube Video", "One MP4 of all the songs with the cover, a wave that moves with the sound, and each song's title, artist, genre and year. Set the genre and year in the top bar. The background breathes with the bass, and the cover kicks the old title away at each song change. Colors come from the cover. Pick Wide, Square or Tall. Each song is a chapter in the file, and a thumbnail is saved beside it.") { mono("MP4") }
                 item("Upload to YouTube as Private", "Sends the finished video to your channel with the title, track list and thumbnail filled in. Only you can see it until you change that in YouTube Studio. The first time, it walks you through a free key from Google. The key and sign-in are kept in the Mac's keychain. Google ends the sign-in after a week, so sign in again when it asks. The key stays.") {
                     Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent)
                 }

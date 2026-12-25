@@ -243,7 +243,7 @@ final class Model {
                 songs[i].savedBPM = tag[.bpm]
                 songs[i].savedKey = tag[.key]
                 songs[i].savedTrack = tag[.track]
-                songs[i].savedNames = [.artist: tag[.artist], .album: tag[.album]]
+                songs[i].savedNames = [.artist: tag[.artist], .album: tag[.album], .genre: tag[.genre], .year: String(tag[.year].prefix(4))]
             }
             let used = Set(songs.compactMap(\.cover))
             covers = covers.filter { used.contains($0.key) }
@@ -442,7 +442,10 @@ final class Model {
     func differs(_ field: TagField) -> Bool { names(field).count > 1 }
     private func shown(_ field: TagField) -> String { differs(field) ? "" : names(field).first ?? "" }
     func name(_ field: TagField) -> String { drafts[field] ?? shown(field) }
-    func type(_ field: TagField, _ text: String) { drafts[field] = text == shown(field) ? nil : text }
+    func type(_ field: TagField, _ typed: String) {
+        let text = field == .year ? String(typed.filter { $0.isASCII && $0.isNumber }.prefix(4)) : typed
+        drafts[field] = text == shown(field) ? nil : text
+    }
     func stopTyping() { drafts = [:] }
 
     /// Saves what was typed into every song. An emptied box goes back to what it was, so a slip can't wipe the songs.
@@ -450,9 +453,16 @@ final class Model {
     func commit(_ field: TagField, everywhere: Bool = false) {
         let typed = drafts.removeValue(forKey: field)
         let text = (typed ?? (everywhere ? shown(field) : "")).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, songs.contains(where: { $0.savedNames.map { $0[field] != text } ?? SongInfo.canEdit($0.url) }) else { return }
+        guard !text.isEmpty, field != .year || text.count == 4, songs.contains(where: { $0.savedNames.map { $0[field] != text } ?? SongInfo.canEdit($0.url) }) else { return }
         for i in songs.indices where songs[i].savedNames != nil { songs[i].savedNames?[field] = text }
         save(field.label.lowercased()) { try AlbumInfo.set(field, to: text, in: $0) }
+    }
+
+    /// The list's own genres first, then common ones.
+    var genres: [String] {
+        let own = names(.genre).sorted()
+        return own + ["Alternative", "Ambient", "Blues", "Boom Bap", "Classical", "Country", "Dance", "Disco", "Drill", "Drum & Bass", "Dubstep", "Electronic", "Folk", "Funk", "Gospel", "Hip-Hop", "House", "Indie", "Instrumental",
+                      "Jazz", "Latin", "Lo-Fi", "Metal", "Nerdcore", "Pop", "Punk", "R&B", "Rap", "Reggae", "Rock", "Soul", "Soundtrack", "Spoken Word", "Synthwave", "Techno", "Trap", "Trip-Hop"].filter { !own.contains($0) }
     }
 
     private var covers: [SHA256Digest: Cover] = [:]
@@ -536,7 +546,7 @@ final class Model {
 
     /// Opens a sheet once anything typed at the top is in the files.
     func open(_ show: @escaping () -> Void) {
-        commit(.album); commit(.artist)
+        for field in [TagField.album, .artist, .genre, .year] { commit(field) }
         if movePause != nil { saveTracks() }
         guard saving != nil else { return show() }
         Task {

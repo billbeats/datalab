@@ -24,7 +24,8 @@ public struct AlbumInfo {
     /// Changes one field in a file and leaves the rest alone. Does nothing when the file already says so.
     public static func set(_ field: TagField, to value: String, in url: URL) throws {
         var tag = try SongInfo.read(url)
-        guard tag[field] != value else { return }
+        // A file with the full date keeps it when the year is the same.
+        guard tag[field] != value, !(field == .year && value.count == 4 && tag[.year].hasPrefix(value)) else { return }
         tag[field] = value
         try SongInfo.write(tag, to: url)
     }

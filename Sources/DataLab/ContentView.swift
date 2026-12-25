@@ -88,6 +88,8 @@ struct ContentView: View {
     /// How tall the boxes for the names came out. macOS now and then gives the album the artist's height, which cuts it off.
     @State private var nameHeights: [TagField: Double] = [:]
     @State private var remade = 0
+    /// A genre picked from the menu that would replace different ones, waiting for a yes.
+    @State private var newGenre: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -146,10 +148,18 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 14) {
-            cover
+            cover.frame(maxHeight: .infinity)
             VStack(alignment: .leading, spacing: 0) {
                 name(.album, "Album name", .head(44, .heavy), Look.shared.theme == .standard ? .ink : .accent)
                 name(.artist, "Artist name", .head(24, .medium), .dim)
+                HStack(spacing: 6) {
+                    small(.genre, "Genre", width: 170)
+                    small(.year, "Year", width: 62)
+                }
+                .padding(.top, 5)
+                .confirmationDialog("Make every song \(newGenre ?? "")?", isPresented: Binding(get: { newGenre != nil }, set: { if !$0 { newGenre = nil } }), presenting: newGenre) { picked in
+                    Button("Change Every Song") { setGenre(picked) }
+                } message: { _ in Text("These songs have different genres now. This replaces them in the files.") }
             }
             VStack(alignment: .trailing, spacing: 12) {
               HStack(spacing: 6) {
@@ -170,6 +180,7 @@ struct ContentView: View {
             }
             .padding(.top, 6)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 24).padding(.vertical, 10)
         .onChange(of: focus) { old, new in
             model.typing = new != nil
@@ -263,6 +274,43 @@ struct ContentView: View {
             .help("Click to edit. Return saves it into every song.")
             .accessibilityLabel(prompt)
     }
+
+    /// The genre and year, in small boxes under the names. They save the same way.
+    private func small(_ field: TagField, _ prompt: String, width: Double) -> some View {
+        HStack(spacing: 4) {
+            TextField(prompt, text: Binding(get: { model.name(field) }, set: { model.type(field, $0) }),
+                      prompt: Text(model.differs(field) ? field == .genre ? "Different genres" : "Differs" : prompt).foregroundStyle(Color.ghost))
+                .textFieldStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(focus == field ? Color.ink : .dim)
+                .focused($focus, equals: field)
+                .onSubmit { model.commit(field, everywhere: true); focus = nil }
+                .onExitCommand { model.stopTyping(); focus = nil }
+                .accessibilityLabel(prompt)
+            if field == .genre { genreMenu }
+        }
+        .padding(.leading, 8).padding(.trailing, field == .genre ? 4 : 8).frame(width: width, height: 26)
+        .background(Color.inset, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(focus == field ? Color.accent : .line))
+        .disabled(model.songs.isEmpty)
+        .explain(prompt, field == .genre ? "Type a genre, or pick one from the arrow. It is saved into every song." : "Type a year. Return saves it into every song.")
+        .help(field == .genre ? "Type a genre or pick one. It is saved into every song." : "Type a year. Return saves it into every song.")
+    }
+
+    private var genreMenu: some View {
+        Menu {
+            Picker("Genre", selection: Binding(get: { model.name(.genre) }, set: { picked in
+                pick(picked)
+            })) { ForEach(model.genres, id: \.self) { Text($0).tag($0) } }
+            .pickerStyle(.inline).labelsHidden()
+        } label: {
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Color.dim).frame(width: 20, height: 22).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().accessibilityLabel("Pick a genre")
+    }
+    private func pick(_ genre: String) {
+        model.stopTyping(); focus = nil   // what was half typed gives way to the pick
+        if model.differs(.genre) { newGenre = genre } else { setGenre(genre) }
+    }
+    private func setGenre(_ genre: String) { model.type(.genre, genre); model.commit(.genre, everywhere: true) }
 
     private var empty: some View {
         VStack(spacing: 14) {

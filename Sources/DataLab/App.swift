@@ -39,9 +39,9 @@ struct DataLabApp: App {
 
     var body: some Scene {
         Window("DataLab", id: "main") {
-            ContentView(model: delegate.model).frame(minWidth: 900, minHeight: 740)
+            ContentView(model: delegate.model).frame(minWidth: 900, minHeight: 770)
         }
-        .defaultSize(width: 1120, height: 820)
+        .defaultSize(width: 1120, height: 850)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { Task { await Updater.shared.check(asked: true) } }.disabled(Updater.shared.checking)
