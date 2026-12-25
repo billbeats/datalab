@@ -36,7 +36,7 @@ public enum YouTubeError: LocalizedError, Equatable {
         case .tooMany: "YouTube won't take more uploads today. Try again tomorrow."
         case .noThumbnail: "YouTube didn't take the thumbnail. Custom thumbnails need a channel verified by phone. You can add Thumbnail.jpg in YouTube Studio."
         case .expired: "YouTube dropped the unfinished upload. Start it again."
-        case .offline: "The connection to YouTube was lost. The video is still in the folder, so you can try the upload again."
+        case .offline: "The connection to YouTube was lost. The video is still here, so you can try the upload again."
         case .timedOut: "The sign-in wasn't finished in the browser. Try again."
         case .other(let text): "YouTube said: \(text)"
         }

@@ -7,7 +7,11 @@ import SwiftUI
         Look.shared.start()
         Updater.shared.start()
         NSWindow.allowsAutomaticWindowTabbing = false
+        if alone { UploadScratch.clear() }
     }
+    /// Another open copy may be uploading from there.
+    private var alone: Bool { NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "").count < 2 }
+    func applicationWillTerminate(_ note: Notification) { if alone { UploadScratch.clear() } }
     // Songs dropped on the Dock icon or opened from Finder. macOS can hand over one drop in parts (a file still marked
     // as downloaded comes by itself), so they are gathered for a moment and sorted together.
     private var arriving: [URL] = []

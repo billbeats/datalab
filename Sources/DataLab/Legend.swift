@@ -243,6 +243,9 @@ private struct LegendCard: View {
                 item("Upload to YouTube as Private", "Sends the finished video to your channel with the title, track list and thumbnail filled in. Only you can see it until you change that in YouTube Studio. The first time, it walks you through a free key from Google. The key and sign-in are kept in the Mac's keychain. Google ends the sign-in after a week, so sign in again when it asks. The key stays.") {
                     Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent)
                 }
+                item("Keep a copy on this Mac", "Shows once you're signed in to YouTube. Untick it to upload without choosing a folder. The video is made in a temporary place and removed once YouTube has it. If the upload doesn't finish, you can try again or save the video.") {
+                    Image(systemName: "square").foregroundStyle(Color.accent)
+                }
                 item("All songs as one file", "Works with all three sound file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
                 }

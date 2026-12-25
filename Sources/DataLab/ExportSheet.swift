@@ -10,6 +10,11 @@ struct ExportSheet: View {
     @State private var video = false
     @State private var shape = VideoShape.wide
     @State private var upload = false
+    /// Off to send the video to YouTube without leaving a copy on the Mac.
+    @State private var keep = true
+    private var direct: Bool { video && upload && !keep }
+    /// What was made is still in the temporary folder, and goes when the window closes unless it is saved.
+    @State private var temporary = false
     /// Kept when an upload didn't finish, so it can be tried again.
     @State private var waiting: YouTubeJob?
     @State private var uploaded: YouTubeVideo?
@@ -49,22 +54,27 @@ struct ExportSheet: View {
                 if job != nil {
                     Button("Stop") { job?.cancel() }.buttonStyle(LabButton()).keyboardShortcut(.cancelAction)
                 } else if finished {
-                    Button("Show in Finder") {
-                        if let folder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-                    }.buttonStyle(LabButton())
+                    if temporary { Button(waiting == nil ? "Save Thumbnail…" : "Save Video…", action: saveTemporary).buttonStyle(LabButton()) }
+                    else if folder != nil {
+                        Button("Show in Finder") {
+                            if let folder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                        }.buttonStyle(LabButton())
+                    }
                     if let waiting { Button(youTube.ready ? "Upload Again" : "Sign In to YouTube") { if youTube.ready { again(waiting) } else { youTube.signIn() } }.buttonStyle(LabButton()).disabled(youTube.signingIn) }
                     if let uploaded { Button("Open in YouTube Studio") { NSWorkspace.shared.open(uploaded.studio) }.buttonStyle(LabButton()) }
-                    Button("Done") { dismiss() }.buttonStyle(LabButton(primary: true)).keyboardShortcut(.defaultAction)
+                    // Return doesn't throw away what isn't saved.
+                    if temporary { Button("Discard") { drop(); dismiss() }.buttonStyle(LabButton()) }
+                    else { Button("Done") { dismiss() }.buttonStyle(LabButton(primary: true)).keyboardShortcut(.defaultAction) }
                 } else {
                     Button("Cancel") { dismiss() }.buttonStyle(LabButton()).keyboardShortcut(.cancelAction)
-                    Button("Choose Location…", action: choosePlace).buttonStyle(LabButton(primary: true))
+                    Button(direct ? "Upload" : "Choose Location…") { if direct { startDirect() } else { choosePlace() } }.buttonStyle(LabButton(primary: true))
                         .keyboardShortcut(.defaultAction).disabled(video && upload && !youTube.ready)
                 }
             }
         }
         .font(.system(size: 13)).padding(22).frame(width: 500)
         .background(Color.panel).foregroundStyle(Color.ink).tint(.accent)
-        .interactiveDismissDisabled(job != nil)
+        .interactiveDismissDisabled(job != nil || temporary)
     }
 
     @State private var failedCount = 0
@@ -84,8 +94,9 @@ struct ExportSheet: View {
             choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: !video && kind == .cd) { kind = .cd; video = false }
             choice("High Quality MP3", "320 kbps.", picked: !video && kind == .mp3) { kind = .mp3; video = false }
             choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { video = true }
-            if video { shapes; YouTubeBox(on: $upload) } else if model.songs.count > 1 { joinBox }
-            if !(video && upload && !youTube.ready) { Text(video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
+            if video { shapes; YouTubeBox(on: $upload); if upload, youTube.ready { keepBox } } else if model.songs.count > 1 { joinBox }
+            if !(video && upload && !youTube.ready) { Text(direct ? "Makes the video, sends it to YouTube, then removes it from this Mac. Your originals are not changed."
+                 : video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
                 .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
@@ -98,6 +109,18 @@ struct ExportSheet: View {
                     .font(.system(size: 12)).foregroundStyle(Color.hot).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    private var keepBox: some View {
+        Toggle(isOn: $keep) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Keep a copy on this Mac").fontWeight(.semibold)
+                Text(keep ? "Saves the video, thumbnail and track list in a folder you choose." : "Nothing is left behind. The video still needs room on this Mac until it is uploaded.")
+                    .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 6)
+        }
+        .toggleStyle(.checkbox).padding(.horizontal, 14).padding(.vertical, 6)
     }
 
     private let videoFolder = "YouTube Video"
@@ -181,15 +204,40 @@ struct ExportSheet: View {
         .buttonStyle(.plain).accessibilityAddTraits(picked ? .isSelected : [])
     }
 
+    private func startDirect() {
+        problems = []; failedCount = 0
+        do { let made = try UploadScratch.make(); (folder, temporary) = (made, true); startVideo(in: made) }
+        catch { problems = ["Could not make the video: " + error.localizedDescription] }
+    }
+    /// Moves what is in the temporary folder to a place of the person's choosing.
+    private func saveTemporary() {
+        guard let from = folder, let place = askPlace("Save Here", videoFolder) else { return }
+        do {
+            let to = try makeExportFolder(videoFolder, in: place)
+            for file in try FileManager.default.contentsOfDirectory(at: from, includingPropertiesForKeys: nil) {
+                try FileManager.default.moveItem(at: file, to: to.appendingPathComponent(file.lastPathComponent))
+            }
+            if let old = waiting {
+                waiting = YouTubeJob(file: to.appendingPathComponent(old.file.lastPathComponent), thumbnail: to.appendingPathComponent(old.thumbnail.lastPathComponent), title: old.title, description: old.description)
+            }
+            UploadScratch.remove(from)
+            (folder, temporary) = (to, false)
+            joinedMade = "Saved in the \(to.lastPathComponent) folder."
+        } catch { problems.append("Could not save it: " + error.localizedDescription) }
+    }
+
     private func choosePlace() {
-        if let place = YouTubeAccount.testPlace { return start(in: place) }
+        if let place = askPlace("Export Here", video ? videoFolder : kind.rawValue) { start(in: place) }
+    }
+    private func askPlace(_ prompt: String, _ name: String) -> URL? {
+        if let place = YouTubeAccount.testPlace { return place }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "Export Here"
-        panel.message = "A “\(video ? videoFolder : kind.rawValue)” folder will be made in the place you pick."
-        if panel.runModal() == .OK, let place = panel.url { start(in: place) }
+        panel.prompt = prompt
+        panel.message = "A “\(name)” folder will be made in the place you pick."
+        return panel.runModal() == .OK ? panel.url : nil
     }
 
     private func start(in place: URL) {
@@ -265,23 +313,30 @@ struct ExportSheet: View {
             }
             do {
                 let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-                joinedMade = "\(file) is in the \(folder.lastPathComponent) folder, with a thumbnail and the track list."
+                joinedMade = temporary ? "The video is made, but it is not on YouTube yet." : "\(file) is in the \(folder.lastPathComponent) folder, with a thumbnail and the track list."
                 do {
                     try Data(chapterList(album: album, artist: artist, file: file, songs: songs, result: result).utf8)
                         .write(to: folder.appendingPathComponent("Track List.txt"), options: .withoutOverwriting)
                 } catch { problems.append("The track list could not be saved: \(error.localizedDescription)") }
                 await saveCovers(covers, to: folder)
+                if temporary { art = "" }
                 if upload, !Task.isCancelled {
                     let words = youTubeWords(album: album, artist: artist, songs: songs, result: result)
                     await send(YouTubeJob(file: folder.appendingPathComponent(file), thumbnail: folder.appendingPathComponent("Thumbnail.jpg"), title: words.title, description: words.description))
                 }
             } catch {
                 joinedMade = "No video was made."
+                if temporary { drop() }
                 problems.append(error is CancellationError ? "Stopped before the video was finished." : error.localizedDescription)
             }
             job = nil
             finished = true
         }
+    }
+
+    private func drop() {
+        if let folder { UploadScratch.remove(folder) }
+        (folder, temporary) = (nil, false)
     }
 
     private func again(_ work: YouTubeJob) {
@@ -299,10 +354,18 @@ struct ExportSheet: View {
                 }
             }
             (uploaded, waiting) = (video, nil)
-            joinedMade = "\(work.file.lastPathComponent) is on \(video.channel.isEmpty ? "your channel" : video.channel) as Private, so only you can see it. YouTube may need a while to finish processing it. The video, thumbnail and track list are also in the \(work.file.deletingLastPathComponent().lastPathComponent) folder."
+            joinedMade = "\(work.file.lastPathComponent) is on \(video.channel.isEmpty ? "your channel" : video.channel) as Private, so only you can see it. YouTube may need a while to finish processing it. " + (temporary ? "No copy was kept on this Mac." : "The video, thumbnail and track list are also in the \(work.file.deletingLastPathComponent().lastPathComponent) folder.")
             if let thumbnail { problems.append(thumbnail) }
+            if temporary {
+                // The picture is kept for adding by hand when YouTube didn't take it.
+                if thumbnail == nil { drop() } else {
+                    UploadScratch.remove(work.file)
+                    joinedMade! += " The thumbnail is removed when you press Discard, unless you save it."
+                }
+            }
         } catch {
-            problems.append(Task.isCancelled ? "The upload was stopped. The video is finished and in the folder." : "Not uploaded. " + YouTubeAccount.words(error))
+            problems.append(Task.isCancelled ? temporary ? "The upload was stopped." : "The upload was stopped. The video is finished and in the folder." : "Not uploaded. " + YouTubeAccount.words(error))
+            if temporary { joinedMade = "The video is made, but it is not on YouTube yet. It is removed when you press Discard, unless you save it." }
         }
     }
 

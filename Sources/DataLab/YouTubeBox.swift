@@ -103,6 +103,20 @@ import UniformTypeIdentifiers
 /// What goes to YouTube once the video is made.
 struct YouTubeJob: Sendable { let file: URL, thumbnail: URL, title: String, description: String }
 
+/// Where a video waits when no copy is wanted. Everything in here was made by DataLab and is removed after the upload.
+enum UploadScratch {
+    private static let root = FileManager.default.temporaryDirectory.appendingPathComponent((Bundle.main.bundleIdentifier ?? "DataLab") + ".upload")
+    static func make() throws -> URL {
+        let folder = root.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+    static func holds(_ url: URL) -> Bool { url.path.hasPrefix(root.path + "/") }
+    static func remove(_ url: URL) { if holds(url) { try? FileManager.default.removeItem(at: url) } }
+    /// Removes what is left from a crash or from quitting in the middle.
+    static func clear() { try? FileManager.default.removeItem(at: root) }
+}
+
 /// The check box in the export window, with the one-time setup under it until that is done.
 struct YouTubeBox: View {
     @Binding var on: Bool
