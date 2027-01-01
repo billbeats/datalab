@@ -104,10 +104,10 @@ struct ExportSheet: View {
             choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: making == .sound && kind == .cd) { kind = .cd; making = .sound }
             choice("High Quality MP3", "320 kbps.", picked: making == .sound && kind == .mp3) { kind = .mp3; making = .sound }
             choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { making = .video }
-            choice("Social Teaser", "A short vertical video of a song's most hype part.", picked: teaser) { pickTeaser() }
+            choice("Social Teaser", "A short video of a song's most hype part, tall or square.", picked: teaser) { pickTeaser() }
             if teaser { TeaserBox(model: model, draft: model.teaser, player: part) } else if video { shapes; YouTubeBox(on: $upload); if upload, youTube.ready { keepBox } } else if model.songs.count > 1 { joinBox }
             if !(video && upload && !youTube.ready) { Text(direct ? "Makes the video, sends it to YouTube, then removes it from this Mac. Your originals are not changed."
-                 : teaser ? "Makes a new “\(teaserFolder)” folder where you choose, with an MP4 for each teaser, 1080 × 1920. Your originals are not changed."
+                 : teaser ? "Makes a new “\(teaserFolder)” folder where you choose, with an MP4 for each teaser, \(model.teaser.shapes.map { "\($0.size.width) × \($0.size.height)" }.joined(separator: " and ")). Your originals are not changed."
                  : video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
@@ -219,7 +219,7 @@ struct ExportSheet: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 14).padding(.vertical, teaser ? 7 : 10)   // leaves room for the teaser's own choices
             .background(Color.row, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(picked ? Color.accent : .line))
             .contentShape(Rectangle())
@@ -372,7 +372,10 @@ struct ExportSheet: View {
     private func startTeasers(in folder: URL) {
         part.stop()
         let draft = model.teaser, songs = draft.songs(model), look = draft.look
-        let work = songs.map { song in (song: song, name: model.numbered(model.songs.firstIndex { $0.id == song.id } ?? 0), words: model.teaserWords(song)) }
+        let work = songs.flatMap { song in
+            let name = model.numbered(model.songs.firstIndex { $0.id == song.id } ?? 0), words = model.teaserWords(song)
+            return draft.shapes.map { (song: song, shape: $0, name: "\(name) - Teaser \($0.rawValue)", words: words) }
+        }
         progress = 0
         job = Task {
             current = "Finding the best part of each song…"
@@ -382,10 +385,10 @@ struct ExportSheet: View {
                 guard let part = draft.part(item.song.id) else {
                     problems.append("\(item.name): not made. \(draft.failed[item.song.id] ?? "It could not be read.")"); continue
                 }
-                current = work.count > 1 ? "Teaser \(i + 1) of \(work.count): \(item.words.title)" : "Making the teaser…"
-                let file = item.name + " - Teaser.mp4", url = item.song.url, words = item.words, count = Double(work.count)
+                current = work.count > 1 ? "Teaser \(i + 1) of \(work.count): \(item.words.title), \(item.shape.rawValue.lowercased())" : "Making the teaser…"
+                let file = item.name + ".mp4", url = item.song.url, shape = item.shape, words = item.words, count = Double(work.count)
                 let making = Task.detached(priority: .userInitiated) {
-                    try exportTeaser(url, part: part, look: look, words: words, cover: try? SongInfo.read(url).cover, to: folder.appendingPathComponent(file)) { done in
+                    try exportTeaser(url, part: part, look: look, shape: shape, words: words, cover: try? SongInfo.read(url).cover, to: folder.appendingPathComponent(file)) { done in
                         Task { @MainActor in progress = max(progress, (Double(i) + done) / count) }
                     }
                 }

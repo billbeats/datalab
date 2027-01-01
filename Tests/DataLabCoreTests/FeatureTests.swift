@@ -435,6 +435,12 @@ final class FeatureTests: XCTestCase {
             XCTAssertEqual(length, 4, accuracy: 0.05)
             XCTAssertThrowsError(try exportTeaser(song, part: part, look: look, words: words, cover: nil, to: out))
         }
+        for look in TeaserLook.allCases {
+            let out = folder.appendingPathComponent("square \(look.rawValue).mp4")
+            try exportTeaser(song, part: part, look: look, shape: .square, words: TeaserWords(title: "A", artist: "B", album: "", message: look == .cover ? "" : "Out Now", site: ""), cover: nil, to: out)
+            let size = try await AVURLAsset(url: out).loadTracks(withMediaType: .video)[0].load(.naturalSize)
+            XCTAssertEqual(size, CGSize(width: 1080, height: 1080))
+        }
         XCTAssertEqual(TeaserWords(title: "", artist: "", album: "", message: "", site: " https://www.example.com/ ").shownSite, "example.com")
         XCTAssertEqual(try Data(contentsOf: song), before)
         let stopped = folder.appendingPathComponent("stopped.mp4")

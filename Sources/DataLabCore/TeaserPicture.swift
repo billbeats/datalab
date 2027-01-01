@@ -21,32 +21,37 @@ public struct TeaserWords: Sendable, Equatable {
     }
 }
 
-/// A short vertical clip. Words stay inside the part the apps leave clear; the bottom only has the wave.
+/// A short clip, tall or square. On a tall one, words stay inside the part the apps leave clear; the bottom only has the wave.
+/// Everything is placed for the tall shape. The square one draws the same parts smaller, in their own places.
 /// With `from` and `length` it follows only that part of the sound, which is how the preview works.
 final class TeaserPicture: MovingPicture, @unchecked Sendable {
-    let shape = VideoShape.tall, sound: VideoSound
+    let shape: VideoShape, sound: VideoSound
     private let look: TeaserLook, colors: CoverColors, art: CGImage, from: Double, length: Double
-    private let W = 1080.0, H = 1920.0, mid = 540.0
+    private let W = 1080.0, H: Double, mid = 540.0, tall: Bool, k: Double
     private var back: CGImage!, cover: CGImage!, disc: CGImage!, fade: CGImage!
     private struct Words { let image: CGImage, w: Double, h: Double, base: Double }
     private var titleW: [Words] = [], artistW: Words!, callSmall: Words?, callBig: [Words] = [], siteW: Words?, siteBig: Words?
     private let titleSize: Double
 
-    init(_ look: TeaserLook, sound: VideoSound, words: TeaserWords, cover: CGImage?, from: Double = 0, length: Double? = nil) {
+    init(_ look: TeaserLook, shape: VideoShape = .tall, sound: VideoSound, words: TeaserWords, cover: CGImage?, from: Double = 0, length: Double? = nil) {
+        self.shape = shape; H = Double(shape.size.height); tall = shape == .tall; k = tall ? 1 : 0.72
         self.look = look; self.sound = sound; self.from = from; self.length = length ?? sound.length
         colors = CoverColors(cover)
         art = Self.square(cover ?? VideoPicture.plain(words.album, colors))
         let title = words.title, artist = words.artist, call = words.message.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(), site = words.shownSite
-        let one = fit(title, width: 840, height: 200, most: 1, font: heavy), f = one.size >= 84 ? one : fit(title, width: 840, height: look == .poster ? 150 : 190, most: 2, font: heavy)
+        let room = tall ? 840.0 : 1180
+        let one = fit(title, width: room, height: 200, most: 1, font: heavy), f = one.size >= 84 ? one : fit(title, width: room, height: look == .poster ? 150 : 190, most: 2, font: heavy)
         titleSize = min(f.size, look == .poster ? 88 : 112)
         titleW = f.lines.map { drawn($0, titleSize, heavy, colors.text) }
-        artistW = drawn(artist, min(44, 800 / line(artist, 100, demi).width * 100), demi, colors.text.copy(alpha: 0.82)!)
+        artistW = drawn(artist, min(44, (room - 40) / line(artist, 100, demi).width * 100), demi, colors.text.copy(alpha: 0.82)!)
         callSmall = call.isEmpty ? nil : pillWords(call, heavy, dark, kern: 3)
-        let b = fit(call, width: 850, height: 420, most: 2, font: heavy)
-        callBig = b.lines.map { drawn($0, min(b.size, 196), heavy, look == .poster ? colors.text : colors.accent) }
+        // Over a square poster the message keeps to one line when it can, so it stays off the faces.
+        let low = !tall && look == .poster, wide = fit(call, width: room + 10, height: 200, most: 1, font: heavy)
+        let b = low && wide.size >= 100 ? wide : fit(call, width: room + 10, height: low ? 260 : 420, most: 2, font: heavy)
+        callBig = b.lines.map { drawn($0, min(b.size, low ? 170 : tall || b.lines.count > 1 ? 196 : 250), heavy, look == .poster ? colors.text : colors.accent) }
         siteW = site.isEmpty ? nil : pillWords(site, bold, colors.text)
-        siteBig = site.isEmpty ? nil : drawn(site, min(60, 840 / line(site, 100, bold).width * 100), bold, colors.text)
-        back = blur(540, 960, 0.05)
+        siteBig = site.isEmpty ? nil : drawn(site, min(60, room / line(site, 100, bold).width * 100), bold, colors.text)
+        back = blur(540, shape.size.height / 2, 0.05)
         // Only what this look uses is drawn.
         switch look {
         case .record: disc = record()
@@ -57,7 +62,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
             let g = canvas(1080, 1080, clear: true); g.interpolationQuality = .high; g.draw(art, in: CGRect(x: 0, y: 0, width: 1080, height: 1080))
             g.setBlendMode(.destinationIn)
             let grad = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 1)] as CFArray, locations: [0, 1])!
-            g.drawLinearGradient(grad, start: CGPoint(x: 0, y: 40), end: CGPoint(x: 0, y: 420), options: [.drawsAfterEndLocation, .drawsBeforeStartLocation]); fade = g.makeImage()
+            g.drawLinearGradient(grad, start: CGPoint(x: 0, y: tall ? 40 : 110), end: CGPoint(x: 0, y: tall ? 420 : 470), options: [.drawsAfterEndLocation, .drawsBeforeStartLocation]); fade = g.makeImage()
         }
     }
     private var dark: CGColor { CGColor(srgbRed: 0.05, green: 0.045, blue: 0.05, alpha: 1) }
@@ -112,36 +117,47 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         c.draw(back, in: CGRect(x: W * (1 - z) / 2, y: H * (1 - z) / 2, width: W * z, height: H * z))
         c.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.045, alpha: min(0.86, colors.dim + 0.06) - 0.22 * b)); c.fill(all)
         // The wave along the bottom, behind the apps' own buttons and caption.
-        wave(c, levels, 230, look == .record ? 110 : 170)
+        if tall { wave(c, levels, 230, look == .record ? 110 : 170) } else { wave(c, levels, look == .poster ? 0 : 52, look == .poster ? 30 : 40) }
+        /// Moves what is drawn around `y` on the tall shape to its place on the square one.
+        func placed(_ y: Double, _ square: Double, _ draw: () -> Void) {
+            guard !tall else { return draw() }
+            c.saveGState(); c.translateBy(x: mid, y: square); c.scaleBy(x: k, y: k); c.translateBy(x: -mid, y: -y); draw(); c.restoreGState()
+        }
 
         switch look {
         case .cover:
-            let o = CGPoint(x: W / 2 + r.x * 4, y: 1410 + r.y * 4)
-            glow(c, o, 620 + 120 * b, 0.55 * b)
-            c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x, y: o.y); c.rotate(by: (r.turn * 0.35 + 2.2 * sin(out * .pi)) * .pi / 180); c.scaleBy(x: pop * (1 + 0.02 * b), y: pop * (1 + 0.02 * b))
-            c.draw(cover, in: CGRect(x: -390, y: -390, width: 780, height: 780)); c.restoreGState()
-            lower(c, t, b, out, big, 1020)
+            placed(1410, 785) {
+                let o = CGPoint(x: W / 2 + r.x * 4, y: 1410 + r.y * 4)
+                glow(c, o, 620 + 120 * b, 0.55 * b)
+                c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x, y: o.y); c.rotate(by: (r.turn * 0.35 + 2.2 * sin(out * .pi)) * .pi / 180); c.scaleBy(x: pop * (1 + 0.02 * b), y: pop * (1 + 0.02 * b))
+                c.draw(cover, in: CGRect(x: -390, y: -390, width: 780, height: 780)); c.restoreGState()
+            }
+            placed(1020, 508) { lower(c, t, b, out, big, 1020) }
         case .record:
-            let o = CGPoint(x: W / 2, y: 1400)
-            glow(c, o, 640 + 120 * b, 0.6 * b)
-            around(c, o, 362, levels)
-            c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x + r.x * 2, y: o.y + r.y * 2); c.rotate(by: -t * 2 * .pi * 33.333 / 60 * 0.5); c.scaleBy(x: pop * 0.4, y: pop * 0.4)
-            c.scaleBy(x: 2, y: 2); c.draw(disc, in: CGRect(x: -440, y: -440, width: 880, height: 880)); c.restoreGState()
-            // Light stays still while the record turns.
-            c.saveGState(); c.addEllipse(in: CGRect(x: o.x - 343, y: o.y - 343, width: 686, height: 686)); c.addEllipse(in: CGRect(x: o.x - 202, y: o.y - 202, width: 404, height: 404)); c.clip(using: .evenOdd)
-            for a in [0.9, 0.9 + .pi] { for (w, k) in [(0.34, 0.035), (0.2, 0.05), (0.09, 0.06)] { c.setFillColor(CGColor(gray: 1, alpha: k)); c.move(to: o); c.addArc(center: o, radius: 380, startAngle: a - w, endAngle: a + w, clockwise: false); c.fillPath() } }
-            c.restoreGState()
-            lower(c, t, b, out, big, 975)
+            placed(1400, 770) {
+                let o = CGPoint(x: W / 2, y: 1400)
+                glow(c, o, 640 + 120 * b, 0.6 * b)
+                around(c, o, 362, levels)
+                c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x + r.x * 2, y: o.y + r.y * 2); c.rotate(by: -t * 2 * .pi * 33.333 / 60 * 0.5); c.scaleBy(x: pop * 0.4, y: pop * 0.4)
+                c.scaleBy(x: 2, y: 2); c.draw(disc, in: CGRect(x: -440, y: -440, width: 880, height: 880)); c.restoreGState()
+                // Light stays still while the record turns.
+                c.saveGState(); c.addEllipse(in: CGRect(x: o.x - 343, y: o.y - 343, width: 686, height: 686)); c.addEllipse(in: CGRect(x: o.x - 202, y: o.y - 202, width: 404, height: 404)); c.clip(using: .evenOdd)
+                for a in [0.9, 0.9 + .pi] { for (w, k) in [(0.34, 0.035), (0.2, 0.05), (0.09, 0.06)] { c.setFillColor(CGColor(gray: 1, alpha: k)); c.move(to: o); c.addArc(center: o, radius: 380, startAngle: a - w, endAngle: a + w, clockwise: false); c.fillPath() } }
+                c.restoreGState()
+            }
+            placed(975, 468) { lower(c, t, b, out, big, 975) }
         case .poster:
             let s = pop * (1.02 + 0.03 * b), side = W * s
             c.saveGState(); c.interpolationQuality = .medium; c.draw(fade, in: CGRect(x: (W - side) / 2 + r.x * 4, y: H - side + (side - W) / 2 + r.y * 4, width: side, height: side)); c.restoreGState()
-            var y = callBig.isEmpty ? 900.0 : 1010
-            let beat = 1 + 0.025 * b, arrive = landing(t / 0.5), size = callBig.count > 1 ? 0.86 : 1.0
-            for w in callBig { put(c, w, y - (w.h - 60) / 1.4 * 0.62 * size, beat * size * (1 + 0.1 * arrive)); y -= (w.h - 60) / 1.4 * 0.86 * size }
-            y -= 92
-            for w in titleW { put(c, w, y); y -= titleSize }
-            put(c, artistW, y + titleSize - 68)
-            if let siteW { pill(c, siteW, y + titleSize - 176, 1, outline: true) }
+            placed(1010, 345 + Double(max(0, titleW.count - 1)) * 62 + (callBig.count > 1 ? 50 : 0) - (callBig.isEmpty ? 70 : 0)) {
+                var y = callBig.isEmpty ? 900.0 : 1010
+                let beat = 1 + 0.025 * b, arrive = landing(t / 0.5), size = callBig.count > 1 ? 0.86 : 1.0
+                for w in callBig { put(c, w, y - (w.h - 60) / 1.4 * 0.62 * size, beat * size * (1 + 0.1 * arrive)); y -= (w.h - 60) / 1.4 * 0.86 * size }
+                y -= 92
+                for w in titleW { put(c, w, y); y -= titleSize }
+                put(c, artistW, y + titleSize - 68)
+                if let siteW { pill(c, siteW, y + titleSize - 176, 1, outline: true) }
+            }
         }
     }
     /// Title, artist, message and site under the picture. At the end the message takes over, and the site stays.
@@ -152,7 +168,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         let size = callBig.first.map { ($0.h - 60) / 1.4 } ?? 120, first = top - 30 - size * 0.72
         let last = callBig.isEmpty ? first - 40 : first - Double(callBig.count - 1) * size * 0.92 - 108
         if out < 1 {
-            c.saveGState(); c.translateBy(x: out * out * W * 1.1, y: 0); c.rotate(by: out * 5 * .pi / 180)
+            c.saveGState(); c.translateBy(x: out * out * W * 1.1 / k, y: 0); c.rotate(by: out * 5 * .pi / 180)
             var y = top - titleSize * 0.74 - (titleW.count == 1 ? 12 : 0)
             for w in titleW { put(c, w, y); y -= titleSize * 0.98 }
             y += titleSize * 0.98
@@ -161,7 +177,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
             c.restoreGState()
         }
         if big > 0 {
-            c.saveGState(); c.translateBy(x: -(1 - big) * W, y: 0)
+            c.saveGState(); c.translateBy(x: -(1 - big) * W / k, y: 0)
             var y = first
             for w in callBig { put(c, w, y, 1 + 0.03 * b); y -= size * 0.92 }
             c.restoreGState()

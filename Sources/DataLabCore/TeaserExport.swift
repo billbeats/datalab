@@ -5,8 +5,8 @@ private func picture(_ data: Data?) -> CGImage? {
     data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
 }
 
-/// Makes a vertical MP4 of one part of a song. The file may not exist yet, and a failed or cancelled export leaves nothing behind.
-public func exportTeaser(_ url: URL, part: TeaserPart, look: TeaserLook, words: TeaserWords, cover: Data?, to target: URL, progress: (Double) -> Void = { _ in }) throws {
+/// Makes a tall or square MP4 of one part of a song. The file may not exist yet, and a failed or cancelled export leaves nothing behind.
+public func exportTeaser(_ url: URL, part: TeaserPart, look: TeaserLook, shape: VideoShape = .tall, words: TeaserWords, cover: Data?, to target: URL, progress: (Double) -> Void = { _ in }) throws {
     guard !FileManager.default.fileExists(atPath: target.path) else { throw CocoaError(.fileWriteFileExists) }
     let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Making a video")
     defer { ProcessInfo.processInfo.endActivity(awake) }
@@ -14,7 +14,7 @@ public func exportTeaser(_ url: URL, part: TeaserPart, look: TeaserLook, words: 
     defer { try? FileManager.default.removeItem(at: cut) }
     try cutPart(url, part, to: cut)
     let song = SideSong(url: cut, title: words.title), sound = try VideoSound([song]) { _ in }
-    do { try write([song], TeaserPicture(look, sound: sound, words: words, cover: picture(cover)), to: target, marked: false, progress) }
+    do { try write([song], TeaserPicture(look, shape: shape, sound: sound, words: words, cover: picture(cover)), to: target, marked: false, progress) }
     catch { try? FileManager.default.removeItem(at: target); throw error }
 }
 
@@ -42,13 +42,13 @@ func cutPart(_ url: URL, _ part: TeaserPart, to target: URL) throws {
 public final class TeaserPreview: Sendable {
     private let picture: TeaserPicture
     public let part: TeaserPart
-    public init(_ map: SongMap, part: TeaserPart, look: TeaserLook, words: TeaserWords, cover: Data?) {
+    public init(_ map: SongMap, part: TeaserPart, look: TeaserLook, shape: VideoShape = .tall, words: TeaserWords, cover: Data?) {
         self.part = part
-        picture = TeaserPicture(look, sound: map.sound, words: words, cover: DataLabCore.picture(cover), from: part.start, length: part.length)
+        picture = TeaserPicture(look, shape: shape, sound: map.sound, words: words, cover: DataLabCore.picture(cover), from: part.start, length: part.length)
     }
     /// The frame `t` seconds into the part.
     public func frame(_ t: Double, width: Int) -> CGImage? {
-        let c = canvas(width, width * 16 / 9)
+        let c = canvas(width, width * picture.shape.size.height / 1080)
         c.scaleBy(x: Double(width) / 1080, y: Double(width) / 1080)
         picture.draw(max(0, min(part.length, t)), in: c)
         return c.makeImage()

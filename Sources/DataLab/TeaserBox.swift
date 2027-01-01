@@ -9,6 +9,14 @@ import SwiftUI
     /// The song the wave and the preview show when there is one for every song.
     var shownID: UUID?
     var look = TeaserLook.cover
+    /// The shapes to make, in this order. There is always at least one.
+    private(set) var shapes: [VideoShape] = [.tall]
+    /// The one the preview shows.
+    var shownShape = VideoShape.tall
+    func flip(_ shape: VideoShape) {
+        if !shapes.contains(shape) { shapes = [.tall, .square].filter { $0 == shape || shapes.contains($0) }; shownShape = shape }
+        else if shapes.count > 1 { shapes.removeAll { $0 == shape }; shownShape = shapes[0] }
+    }
     var seconds = 15.0
     var message = "Out Now"
     var site = ""
@@ -144,6 +152,14 @@ struct TeaserBox: View {
                 .labelsHidden().frame(maxWidth: 300, alignment: .leading)
             }
             row("Look") { Chips(values: TeaserLook.allCases, picked: $draft.look) { $0.rawValue } }
+            row("Shape") {
+                ForEach([VideoShape.tall, .square]) { shape in
+                    let on = draft.shapes.contains(shape)
+                    Toggle(isOn: Binding(get: { on }, set: { _ in draft.flip(shape) })) { Text(shape.rawValue) }
+                        .toggleStyle(.checkbox).disabled(on && draft.shapes.count == 1).padding(.trailing, 8)
+                }
+                Text(draft.shapes.count > 1 ? "Makes one of each." : draft.shapes == [.tall] ? "For TikTok, Reels and Shorts." : "For feed posts.").font(.system(size: 12)).foregroundStyle(Color.dim)
+            }
             row("Length") { Chips(values: [15.0, 30, 60], picked: $draft.seconds) { "\(Int($0)) sec" } }
             row("Message") {
                 field("Out Now", $draft.message, most: 40)
@@ -235,11 +251,12 @@ struct TeaserScreen: View {
     let player: PartPlayer
     @State private var preview: TeaserPreview?
     private static let wide = 180.0
+    private var high: Double { draft.shownShape == .tall ? Self.wide * 16 / 9 : Self.wide }
 
-    private struct Want: Equatable { var id: UUID?, part: TeaserPart?, look: TeaserLook, words: TeaserWords }
+    private struct Want: Equatable { var id: UUID?, part: TeaserPart?, look: TeaserLook, shape: VideoShape, words: TeaserWords }
     private var want: Want {
         let song = draft.shown(model)
-        return Want(id: song?.id, part: song.flatMap { draft.part($0.id) }, look: draft.look, words: song.map { model.teaserWords($0) } ?? TeaserWords(title: "", artist: "", album: "", message: "", site: ""))
+        return Want(id: song?.id, part: song.flatMap { draft.part($0.id) }, look: draft.look, shape: draft.shownShape, words: song.map { model.teaserWords($0) } ?? TeaserWords(title: "", artist: "", album: "", message: "", site: ""))
     }
 
     var body: some View {
@@ -247,12 +264,13 @@ struct TeaserScreen: View {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !player.playing)) { _ in
                 // Standing still, it shows the moment everything has landed.
                 if let image = preview?.frame(player.playing ? player.seconds : 1.2, width: Int(Self.wide * 2)) {
-                    Image(decorative: image, scale: 2)
+                    Image(decorative: image, scale: 2).resizable().scaledToFit()
                 } else { Color.inset }
             }
-            .frame(width: Self.wide, height: Self.wide * 16 / 9).clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(width: Self.wide, height: high).clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line))
             .accessibilityElement().accessibilityLabel("Preview of the teaser")
+            if draft.shapes.count > 1 { Chips(values: draft.shapes, picked: Bindable(draft).shownShape) { $0.rawValue }.accessibilityLabel("Shape in the preview") }
             Text("Press play to see it move.").font(.system(size: 12)).foregroundStyle(Color.dim)
         }
         .task(id: want) {
@@ -262,7 +280,7 @@ struct TeaserScreen: View {
             if preview != nil { try? await Task.sleep(for: .milliseconds(120)) }
             guard !Task.isCancelled else { return }
             let url = song.url
-            let made = await Task.detached(priority: .userInitiated) { TeaserPreview(map, part: part, look: want.look, words: want.words, cover: try? SongInfo.read(url).cover) }.value
+            let made = await Task.detached(priority: .userInitiated) { TeaserPreview(map, part: part, look: want.look, shape: want.shape, words: want.words, cover: try? SongInfo.read(url).cover) }.value
             if !Task.isCancelled { preview = made }
         }
     }
