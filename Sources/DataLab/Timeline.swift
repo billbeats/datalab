@@ -28,7 +28,7 @@ struct Timeline: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Button("Side A / B") { model.sides.toggle() }
-                    .buttonStyle(LabButton(primary: model.showsSides)).disabled(model.songs.count < 2)
+                    .buttonStyle(LabButton(primary: model.showsSides)).fixedSize().disabled(model.songs.count < 2)
                     .explain("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each side. While it is on, Export can make one file for each side.").help("Splits the run into the two sides of a record or tape")
                     .accessibilityAddTraits(model.showsSides ? .isSelected : [])
                 if model.showsSides {
@@ -39,10 +39,17 @@ struct Timeline: View {
                             Text(song.name).tag(Int?.some(index + 1))
                         }
                     }
-                    .fixedSize().font(.system(size: 12)).foregroundStyle(Color.dim)
+                    .frame(maxWidth: 300, alignment: .leading).font(.system(size: 12)).foregroundStyle(Color.dim)
                     .explain("Where side A ends", "Pick the last song on side A, or leave it on the most even split.")
                 }
-                Spacer()
+                Spacer(minLength: 0)
+                Button("Hear Next Change") { model.hearCurrentChange() }.buttonStyle(LabButton()).fixedSize()
+                    .disabled(!model.canHearChange)
+                    .explain("Hear Next Change", "Plays the last 10 seconds of this song straight into the next one, so you can hear how they join.")
+                    .help("Plays the last 10 seconds of this song straight into the next one")
+                Button(model.comparing ? "Song List" : "Compare") { model.comparing.toggle() }.buttonStyle(LabButton(primary: model.comparing)).fixedSize()
+                    .explain(model.comparing ? "Song List" : "Compare", model.comparing ? "Goes back to the list, where you drag songs into order." : "A table of how the songs measure up against each other, with what to fix.")
+                    .help("See how the songs measure up against each other")
                 WaveSizePicker()
             }
             HStack(alignment: .top, spacing: 12) {

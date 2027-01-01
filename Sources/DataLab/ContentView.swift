@@ -164,15 +164,10 @@ struct ContentView: View {
             VStack(alignment: .trailing, spacing: 12) {
               HStack(spacing: 6) {
                 if !model.undoNumbering.isEmpty { Button("Undo Numbering") { model.open { model.undoNumbers() } }.explain("Undo Numbering", "Gives the files back the names they had before they were numbered.") }
-                Button(model.comparing ? "Song List" : "Compare") { model.comparing.toggle() }.disabled(model.songs.isEmpty)
-                    .explain(model.comparing ? "Song List" : "Compare", model.comparing ? "Goes back to the list, where you drag songs into order." : "A table of how the songs measure up against each other, with what to fix.")
-                    .help("See how the songs measure up against each other")
                 Button("Album Info…") { model.open { model.albumInfo = true } }.disabled(model.songs.isEmpty)
                     .explain("Album Info", "Fills in the same artist, album, year and so on for every song at once, and saves it into the files.")
                 Button("Number Files…") { model.open { model.numbering = true } }.disabled(model.songs.isEmpty)
                     .explain("Number Files", "Puts each song's place at the start of its file name, in the order of the list.")
-                Button("Export…") { model.open { model.exporting = true } }.disabled(model.songs.isEmpty)
-                    .explain("Export", "Makes copies as MP3 or WAV in a new folder, with the info and artwork. It can also join all the songs into one file, or one for each side when Side A / B is on, make a YouTube video and upload it as Private, or make short tall or square teasers for social media. Your own files stay as they are.")
                 HelpButton()
             }
               .buttonStyle(LabButton()).fixedSize()
@@ -702,7 +697,7 @@ struct MeterPanel: View {
     }
 }
 
-/// The bar at the bottom: the app's name, the play controls in the middle, and the time.
+/// The bar at the bottom: the app's name, the play controls in the middle, then the time and Export.
 struct Transport: View {
     let model: Model
 
@@ -751,11 +746,9 @@ struct Transport: View {
                     }
                     .monospacedDigit().lineLimit(1)
                     .explain("Project time", "Where the playhead is in the whole run, and how long all the songs are together.")
-                    Button("Hear Next Change") { model.hearCurrentChange() }.buttonStyle(LabButton()).fixedSize()
-                        .disabled(!model.canHearChange)
-                        .explain("Hear Next Change", "Plays the last 10 seconds of this song straight into the next one, so you can hear how they join.")
-                        .help("Plays the last 10 seconds of this song straight into the next one")
                 }
+                Button("Export…") { model.open { model.exporting = true } }.buttonStyle(LabButton(primary: true)).fixedSize().disabled(model.songs.isEmpty)
+                    .explain("Export", "Makes copies as MP3 or WAV in a new folder, with the info and artwork. It can also join all the songs into one file, or one for each side when Side A / B is on, make a YouTube video and upload it as Private, or make short tall or square teasers for social media. Your own files stay as they are.")
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }

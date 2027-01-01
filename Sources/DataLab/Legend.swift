@@ -131,10 +131,8 @@ private struct LegendCard: View {
                 }
                 item("Album and artist name", "Click to edit. Return saves the name into every song. It is blank when the files don't have one.") { Text("Album name").font(.head(20, .heavy)).lineLimit(1) }
                 item("Genre and year", "Saved into every song, like the names. Type a genre or pick one from the arrow. The video shows both under the artist.") { chip("Hip-Hop") }
-                item("Compare", "Swaps the list for a table of how the songs measure up. Song List goes back.") { chip("Compare") }
                 item("Album Info", "Fills in the same artist, album, year and so on for every song at once.") { chip("Album Info…") }
                 item("Number Files", "Puts each song's place at the start of its file name, and replaces an old number. Undo Numbering puts the names back.") { chip("Number Files…") }
-                item("Export", "Makes numbered copies or a YouTube video in a new folder. See Export below.") { chip("Export…") }
                 item("Help", "Turns the mouse into a question mark. Point at anything to see what it does, the range to aim for and how to fix it. Esc leaves.") { chip("?") }
                 item("Album average", "How loud all the songs are, played as one album. Skits are left out.") { figure("-9.8", "LUFS", .ink) }
             }
@@ -218,6 +216,8 @@ private struct LegendCard: View {
                 item("The whole run", "Every song back to back. Click or drag to jump anywhere, and the picked song follows.") { SampleWave() }
                 item("Time on the playhead", "Counts from the start of the project, or from the start of the side.") { mono("5:47") }
                 item("Side A / B", "Splits the run into the two sides of a record or tape, with the time of each. Pick where side A ends, or leave it on the most even split. While it is on, Export can make one file for each side.") { chip("Side A / B") }
+                item("Hear Next Change", "Plays the last 10 seconds of this song straight into the next one.") { chip("Hear Next Change") }
+                item("Compare", "Swaps the list for a table of how the songs measure up. Song List goes back.") { chip("Compare") }
                 item("Narrow, Regular, Fat", "How tall every wave is drawn. Your choice is kept when you quit.") { chip("Regular") }
             }
         case .bar:
@@ -231,7 +231,7 @@ private struct LegendCard: View {
                     }
                 }
                 item("Project time", "Where the playhead is in the whole run, and how long all the songs are together.") { mono("5:47 / 25:57") }
-                item("Hear Next Change", "Plays the last 10 seconds of this song straight into the next one.") { chip("Hear Next Change") }
+                item("Export", "Makes numbered copies or a YouTube video in a new folder. See Export below.") { chip("Export…") }
             }
         case .export:
             note("Pick a place, and DataLab makes a new folder there (teasers go in without one) with the songs numbered in order, their info and cover, and the artwork as its own file. Your own files are not changed.")
