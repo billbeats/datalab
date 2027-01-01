@@ -31,6 +31,8 @@ struct ExportSheet: View {
     @State private var parts: [Double] = []
     @State private var current = ""
     @State private var folder: URL?
+    /// Teasers go straight into the picked place, so these are what Finder shows.
+    @State private var teasers: [URL] = []
     @State private var finished = false
     @State private var problems: [String] = []
 
@@ -65,7 +67,7 @@ struct ExportSheet: View {
                     if temporary { Button(waiting == nil ? "Save Thumbnail…" : "Save Video…", action: saveTemporary).buttonStyle(LabButton()) }
                     else if folder != nil {
                         Button("Show in Finder") {
-                            if let folder { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                            if let folder { NSWorkspace.shared.activateFileViewerSelecting(teasers.isEmpty ? [folder] : teasers) }
                         }.buttonStyle(LabButton())
                     }
                     if let waiting { Button(youTube.ready ? "Upload Again" : "Sign In to YouTube") { if youTube.ready { again(waiting) } else { youTube.signIn() } }.buttonStyle(LabButton()).disabled(youTube.signingIn) }
@@ -107,7 +109,7 @@ struct ExportSheet: View {
             choice("Social Teaser", "A short video of a song's most hype part, tall or square.", picked: teaser) { pickTeaser() }
             if teaser { TeaserBox(model: model, draft: model.teaser, player: part) } else if video { shapes; YouTubeBox(on: $upload); if upload, youTube.ready { keepBox } } else if model.songs.count > 1 { joinBox }
             if !(video && upload && !youTube.ready) { Text(direct ? "Makes the video, sends it to YouTube, then removes it from this Mac. Your originals are not changed."
-                 : teaser ? "Makes a new “\(teaserFolder)” folder where you choose, with an MP4 for each teaser, \(model.teaser.shapes.map { "\($0.size.width) × \($0.size.height)" }.joined(separator: " and ")). Your originals are not changed."
+                 : teaser ? "Saves an MP4 for each teaser straight to the place you choose, with its shape in the name, \(model.teaser.shapes.map { "\($0.size.width) × \($0.size.height)" }.joined(separator: " and ")). Your originals are not changed."
                  : video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
@@ -135,8 +137,8 @@ struct ExportSheet: View {
         .toggleStyle(.checkbox).padding(.horizontal, 14).padding(.vertical, 6)
     }
 
-    private let videoFolder = "YouTube Video", teaserFolder = "Social Teasers"
-    private var folderName: String { video ? videoFolder : teaser ? teaserFolder : kind.rawValue }
+    private let videoFolder = "YouTube Video"
+    private var folderName: String { video ? videoFolder : kind.rawValue }
 
     private func pickTeaser() {
         guard !teaser else { return }
@@ -250,16 +252,16 @@ struct ExportSheet: View {
     }
 
     private func choosePlace() {
-        if let place = askPlace("Export Here", folderName) { start(in: place) }
+        if let place = askPlace("Export Here", teaser ? nil : folderName) { start(in: place) }
     }
-    private func askPlace(_ prompt: String, _ name: String) -> URL? {
+    private func askPlace(_ prompt: String, _ name: String?) -> URL? {
         if let place = YouTubeAccount.testPlace { return place }
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.prompt = prompt
-        panel.message = "A “\(name)” folder will be made in the place you pick."
+        panel.message = name.map { "A “\($0)” folder will be made in the place you pick." } ?? "The teasers are saved right in the place you pick."
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -268,11 +270,11 @@ struct ExportSheet: View {
         let songs = model.songs.indices.map { (id: model.songs[$0].id, source: model.songs[$0].url, name: model.numbered($0), title: model.title(model.songs[$0])) }
         problems = []
         failedCount = 0
+        if teaser { folder = place; return startTeasers(in: place) }
         do { folder = try makeExportFolder(folderName, in: place) }
         catch { problems = ["Could not make the folder: " + error.localizedDescription]; return }
         guard let folder else { return }
         if video { return startVideo(in: folder) }
-        if teaser { return startTeasers(in: folder) }
         if joined, songs.count > 1 { return startJoined(kind, in: folder) }
         job = Task {
             if model.listening { current = "Finding tempo and key…" }
@@ -376,32 +378,32 @@ struct ExportSheet: View {
             let name = model.numbered(model.songs.firstIndex { $0.id == song.id } ?? 0), words = model.teaserWords(song)
             return draft.shapes.map { (song: song, shape: $0, name: "\(name) - Teaser \($0.rawValue)", words: words) }
         }
-        progress = 0
+        progress = 0; teasers = []
         job = Task {
             current = "Finding the best part of each song…"
             await draft.read(songs)
-            var made: [String] = [], stopped = false
+            var stopped = false
             for (i, item) in work.enumerated() where !stopped {
                 guard let part = draft.part(item.song.id) else {
                     problems.append("\(item.name): not made. \(draft.failed[item.song.id] ?? "It could not be read.")"); continue
                 }
                 current = work.count > 1 ? "Teaser \(i + 1) of \(work.count): \(item.words.title), \(item.shape.rawValue.lowercased())" : "Making the teaser…"
-                let file = item.name + ".mp4", url = item.song.url, shape = item.shape, words = item.words, count = Double(work.count)
+                let file = freeName(item.name, "mp4", in: folder), url = item.song.url, shape = item.shape, words = item.words, count = Double(work.count)
                 let making = Task.detached(priority: .userInitiated) {
-                    try exportTeaser(url, part: part, look: look, shape: shape, words: words, cover: try? SongInfo.read(url).cover, to: folder.appendingPathComponent(file)) { done in
+                    try exportTeaser(url, part: part, look: look, shape: shape, words: words, cover: try? SongInfo.read(url).cover, to: file) { done in
                         Task { @MainActor in progress = max(progress, (Double(i) + done) / count) }
                     }
                 }
                 do {
                     try await withTaskCancellationHandler { try await making.value } onCancel: { making.cancel() }
-                    made.append(file)
+                    teasers.append(file)
                 } catch {
                     if error is CancellationError { stopped = true } else { problems.append("\(item.name): not made. \(error.localizedDescription)") }
                 }
             }
-            if stopped { problems.append(made.isEmpty ? "Stopped before a teaser was finished." : "Stopped. Teasers already made are still in the folder.") }
-            joinedMade = made.isEmpty ? "No teaser was made." : made.count == 1 && work.count == 1 ? "\(made[0]) is in the \(folder.lastPathComponent) folder."
-                : "\(made.count) of \(work.count) teasers are in the \(folder.lastPathComponent) folder."
+            if stopped { problems.append(teasers.isEmpty ? "Stopped before a teaser was finished." : "Stopped. Teasers already made are still there.") }
+            joinedMade = teasers.isEmpty ? "No teaser was made." : teasers.count == 1 && work.count == 1 ? "\(teasers[0].lastPathComponent) is in \(folder.lastPathComponent)."
+                : "\(teasers.count) of \(work.count) teasers are in \(folder.lastPathComponent)."
             job = nil
             finished = true
         }

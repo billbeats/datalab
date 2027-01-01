@@ -36,6 +36,15 @@ public func sideBySide<T: Sendable>(_ work: [@Sendable () throws -> T], done: @e
     }
 }
 
+/// A file name nothing has yet in `place`, with a number added when the plain one is taken.
+public func freeName(_ name: String, _ ending: String, in place: URL) -> URL {
+    for n in 1... {
+        let url = place.appendingPathComponent((n == 1 ? name : "\(name) \(n)") + "." + ending)
+        if !FileManager.default.fileExists(atPath: url.path) { return url }
+    }
+    fatalError()
+}
+
 /// Makes a new folder for an export, adding a number rather than reusing one that is there.
 public func makeExportFolder(_ name: String, in place: URL) throws -> URL {
     for n in 1... {

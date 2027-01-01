@@ -234,7 +234,7 @@ private struct LegendCard: View {
                 item("Hear Next Change", "Plays the last 10 seconds of this song straight into the next one.") { chip("Hear Next Change") }
             }
         case .export:
-            note("Pick a place, and DataLab makes a new folder there with the songs numbered in order, their info and cover, and the artwork as its own file. Your own files are not changed.")
+            note("Pick a place, and DataLab makes a new folder there (teasers go in without one) with the songs numbered in order, their info and cover, and the artwork as its own file. Your own files are not changed.")
             items {
                 item("24-bit WAV", "Best quality, and already picked when the window opens. Keeps each song's sample rate.") { mono("WAV 24") }
                 item("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.") { mono("WAV 16") }
@@ -246,7 +246,7 @@ private struct LegendCard: View {
                 item("Keep a copy on this Mac", "Shows once you're signed in to YouTube. Off unless you tick it, so the video is made in a temporary place and removed once YouTube has it. Tick it to also save the video, thumbnail and track list in a folder you choose. If the upload doesn't finish, you can try again or save the video.") {
                     Image(systemName: "square").foregroundStyle(Color.accent)
                 }
-                item("Social Teaser", "A short MP4 of a song's most hype part, for one song or one for every song. Tick Tall (1080 × 1920) for TikTok, Reels and Shorts, Square (1080 × 1080) for feed posts, or both to get one of each. Pick the look: Cover has the artist at the top, the cover in the middle and the message below, Poster fills the picture with the cover, and Record spins it as a large record under the words. Pick about 15, 30 or 60 seconds, cut to whole bars. Type a message such as Out Now or Coming Soon, and a site, which stays on screen for the whole video. Either can be empty. They are kept until you quit.") { mono("9:16  1:1") }
+                item("Social Teaser", "A short MP4 of a song's most hype part, for one song or one for every song. Tick Tall (1080 × 1920) for TikTok, Reels and Shorts, Square (1080 × 1080) for feed posts, or both to get one of each. They are saved right in the place you pick, with Tall or Square in the name. Pick the look: Cover has the artist at the top, the cover in the middle and the message below, Poster fills the picture with the cover, and Record spins it as a large record under the words. Pick about 15, 30 or 60 seconds, cut to whole bars. Type a message such as Out Now or Coming Soon, and a site, which stays on screen for the whole video. Either can be empty. They are kept until you quit.") { mono("9:16  1:1") }
                 item("The teaser's part", "DataLab looks for where a song is loud and busy, lifts over what came before, and comes back like a hook. Play it to hear it and see the preview move. Next Best tries the other good parts, or drag the box on the wave. It lands on the nearest beat.") {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accent, lineWidth: 2).frame(width: 26, height: 16)
                 }

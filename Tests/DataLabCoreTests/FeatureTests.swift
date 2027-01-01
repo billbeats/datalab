@@ -421,6 +421,12 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(short.best(60)[0].length, 6, accuracy: 0.01)
     }
 
+    func testFreeName() throws {
+        XCTAssertEqual(freeName("1. A - Teaser Tall", "mp4", in: folder).lastPathComponent, "1. A - Teaser Tall.mp4")
+        for n in ["1. A - Teaser Tall.mp4", "1. A - Teaser Tall 2.mp4"] { try Data().write(to: folder.appendingPathComponent(n)) }
+        XCTAssertEqual(freeName("1. A - Teaser Tall", "mp4", in: folder).lastPathComponent, "1. A - Teaser Tall 3.mp4")
+    }
+
     func testTeaserVideo() async throws {
         let song = try beatSong(), before = try Data(contentsOf: song), part = TeaserPart(start: 40, length: 4)
         for (look, message, site) in [(TeaserLook.cover, "Out Now", "https://www.example.com/"), (.poster, "", ""), (.record, "", "example.com"), (.poster, String(repeating: "Coming soon ", count: 6), "")] {
