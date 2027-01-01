@@ -246,6 +246,10 @@ private struct LegendCard: View {
                 item("Keep a copy on this Mac", "Shows once you're signed in to YouTube. Off unless you tick it, so the video is made in a temporary place and removed once YouTube has it. Tick it to also save the video, thumbnail and track list in a folder you choose. If the upload doesn't finish, you can try again or save the video.") {
                     Image(systemName: "square").foregroundStyle(Color.accent)
                 }
+                item("Social Teaser", "A short vertical MP4 (1080 × 1920) of a song's most hype part, for one song or one for every song. Pick the look (Cover, Poster or Record) and about 15, 30 or 60 seconds, cut to whole bars. Type a message such as Out Now or Coming Soon, and a site. Either can be empty. They are kept until you quit.") { mono("9:16") }
+                item("The teaser's part", "DataLab looks for where a song is loud and busy, lifts over what came before, and comes back like a hook. Play it to hear it and see the preview move. Next Best tries the other good parts, or drag the box on the wave. It lands on the nearest beat.") {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accent, lineWidth: 2).frame(width: 26, height: 16)
+                }
                 item("All songs as one file", "Works with all three sound file types. Tick it to join the whole list into one file, such as for YouTube. The track list's start times can be pasted into a YouTube description as chapters.") {
                     HStack(spacing: 6) { Image(systemName: "checkmark.square.fill").foregroundStyle(Color.accent); mono("1 file") }
                 }

@@ -54,6 +54,7 @@ final class Model {
     var albumInfo = false
     var numbering = false
     var exporting = false
+    @ObservationIgnored let teaser = TeaserDraft()
     /// Shows how the songs measure up against each other in place of the song list.
     var comparing = false
     /// Shows everything about the picked song in place of the meters.

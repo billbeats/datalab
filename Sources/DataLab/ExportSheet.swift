@@ -6,8 +6,12 @@ struct ExportSheet: View {
     let model: Model
     @Environment(\.dismiss) private var dismiss
     @State private var kind = ExportKind.wav24
+    private enum Making { case sound, video, teaser }
+    @State private var making = Making.sound
     /// Makes a video of all the songs in place of sound files.
-    @State private var video = false
+    private var video: Bool { making == .video }
+    private var teaser: Bool { making == .teaser }
+    @State private var part = PartPlayer()
     @State private var shape = VideoShape.wide
     @State private var upload = false
     /// Whether an uploaded video is also saved on the Mac.
@@ -40,6 +44,8 @@ struct ExportSheet: View {
                 Text(joinedMade ?? "\(model.songs.count - failedCount) of \(model.songs.count) songs are in the \(folder?.lastPathComponent ?? "") folder.")
                     .foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
                 if !art.isEmpty { Text(art).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
+            } else if teaser {
+                HStack(alignment: .top, spacing: 22) { choices.frame(width: 456); TeaserScreen(model: model, draft: model.teaser, player: part) }
             } else {
                 choices
             }
@@ -74,9 +80,11 @@ struct ExportSheet: View {
                 }
             }
         }
-        .font(.system(size: 13)).padding(22).frame(width: 500)
+        .font(.system(size: 13)).padding(22).frame(width: teaser && job == nil && !finished ? 702 : 500)
         .background(Color.panel).foregroundStyle(Color.ink).tint(.accent)
         .interactiveDismissDisabled(job != nil || temporary)
+        .onDisappear { part.stop() }
+        .task(id: teaser) { if teaser { await model.teaser.read(model.songs) } }
     }
 
     @State private var failedCount = 0
@@ -92,17 +100,19 @@ struct ExportSheet: View {
     private var choices: some View {
         let mp3s = model.songs.filter { $0.url.pathExtension.lowercased() == "mp3" }.count
         return VStack(alignment: .leading, spacing: 8) {
-            choice("24-bit WAV", "Best quality. Keeps each song's sample rate.", picked: !video && kind == .wav24) { kind = .wav24; video = false }
-            choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: !video && kind == .cd) { kind = .cd; video = false }
-            choice("High Quality MP3", "320 kbps.", picked: !video && kind == .mp3) { kind = .mp3; video = false }
-            choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { video = true }
-            if video { shapes; YouTubeBox(on: $upload); if upload, youTube.ready { keepBox } } else if model.songs.count > 1 { joinBox }
+            choice("24-bit WAV", "Best quality. Keeps each song's sample rate.", picked: making == .sound && kind == .wav24) { kind = .wav24; making = .sound }
+            choice("CD WAV", "16-bit, 44.1 kHz. Ready for CD burning software.", picked: making == .sound && kind == .cd) { kind = .cd; making = .sound }
+            choice("High Quality MP3", "320 kbps.", picked: making == .sound && kind == .mp3) { kind = .mp3; making = .sound }
+            choice("YouTube Video", "One MP4 with the cover, a moving wave and song titles.", picked: video) { making = .video }
+            choice("Social Teaser", "A short vertical video of a song's most hype part.", picked: teaser) { pickTeaser() }
+            if teaser { TeaserBox(model: model, draft: model.teaser, player: part) } else if video { shapes; YouTubeBox(on: $upload); if upload, youTube.ready { keepBox } } else if model.songs.count > 1 { joinBox }
             if !(video && upload && !youTube.ready) { Text(direct ? "Makes the video, sends it to YouTube, then removes it from this Mac. Your originals are not changed."
+                 : teaser ? "Makes a new “\(teaserFolder)” folder where you choose, with an MP4 for each teaser, 1080 × 1920. Your originals are not changed."
                  : video ? "Makes a new “\(videoFolder)” folder where you choose, with the video, a thumbnail picture, a track list and the artwork. The video has a chapter for each song. \(upload ? "" : "For chapters on YouTube, paste the track list's times into the description. ")Your originals are not changed."
                  : joined ? "Makes a new “\(kind.rawValue)” folder where you choose, with the \(model.showsSides ? "two sides" : "one file"), a track list with every start time, and the artwork as its own file. Your originals are not changed."
                  : "Makes a new “\(kind.rawValue)” folder where you choose, with the songs numbered in this order and the artwork as its own file. Your originals are not changed.")
                 .font(.system(size: 12)).foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
-            if mp3s > 0, !video {
+            if mp3s > 0, making == .sound {
                 Text(kind == .mp3 && joined
                      ? "\(mp3s) of these \(mp3s == 1 ? "is already an MP3" : "are already MP3s"). Joining them into one MP3 converts them again, which lowers the quality a little."
                      : kind == .mp3
@@ -125,7 +135,18 @@ struct ExportSheet: View {
         .toggleStyle(.checkbox).padding(.horizontal, 14).padding(.vertical, 6)
     }
 
-    private let videoFolder = "YouTube Video"
+    private let videoFolder = "YouTube Video", teaserFolder = "Social Teasers"
+    private var folderName: String { video ? videoFolder : teaser ? teaserFolder : kind.rawValue }
+
+    private func pickTeaser() {
+        guard !teaser else { return }
+        let draft = model.teaser
+        draft.forget(except: model.songs)
+        // A picked song is most likely the one it is for.
+        if !draft.used || draft.picked != nil, model.selection.count == 1 { draft.picked = model.selection.first }
+        draft.used = true
+        making = .teaser
+    }
 
     private var shapes: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -229,7 +250,7 @@ struct ExportSheet: View {
     }
 
     private func choosePlace() {
-        if let place = askPlace("Export Here", video ? videoFolder : kind.rawValue) { start(in: place) }
+        if let place = askPlace("Export Here", folderName) { start(in: place) }
     }
     private func askPlace(_ prompt: String, _ name: String) -> URL? {
         if let place = YouTubeAccount.testPlace { return place }
@@ -247,10 +268,11 @@ struct ExportSheet: View {
         let songs = model.songs.indices.map { (id: model.songs[$0].id, source: model.songs[$0].url, name: model.numbered($0), title: model.title(model.songs[$0])) }
         problems = []
         failedCount = 0
-        do { folder = try makeExportFolder(video ? videoFolder : kind.rawValue, in: place) }
+        do { folder = try makeExportFolder(folderName, in: place) }
         catch { problems = ["Could not make the folder: " + error.localizedDescription]; return }
         guard let folder else { return }
         if video { return startVideo(in: folder) }
+        if teaser { return startTeasers(in: folder) }
         if joined, songs.count > 1 { return startJoined(kind, in: folder) }
         job = Task {
             if model.listening { current = "Finding tempo and key…" }
@@ -342,6 +364,41 @@ struct ExportSheet: View {
                 if temporary { drop() }
                 problems.append(error is CancellationError ? "Stopped before the video was finished." : error.localizedDescription)
             }
+            job = nil
+            finished = true
+        }
+    }
+
+    private func startTeasers(in folder: URL) {
+        part.stop()
+        let draft = model.teaser, songs = draft.songs(model), look = draft.look
+        let work = songs.map { song in (song: song, name: model.numbered(model.songs.firstIndex { $0.id == song.id } ?? 0), words: model.teaserWords(song)) }
+        progress = 0
+        job = Task {
+            current = "Finding the best part of each song…"
+            await draft.read(songs)
+            var made: [String] = [], stopped = false
+            for (i, item) in work.enumerated() where !stopped {
+                guard let part = draft.part(item.song.id) else {
+                    problems.append("\(item.name): not made. \(draft.failed[item.song.id] ?? "It could not be read.")"); continue
+                }
+                current = work.count > 1 ? "Teaser \(i + 1) of \(work.count): \(item.words.title)" : "Making the teaser…"
+                let file = item.name + " - Teaser.mp4", url = item.song.url, words = item.words, count = Double(work.count)
+                let making = Task.detached(priority: .userInitiated) {
+                    try exportTeaser(url, part: part, look: look, words: words, cover: try? SongInfo.read(url).cover, to: folder.appendingPathComponent(file)) { done in
+                        Task { @MainActor in progress = max(progress, (Double(i) + done) / count) }
+                    }
+                }
+                do {
+                    try await withTaskCancellationHandler { try await making.value } onCancel: { making.cancel() }
+                    made.append(file)
+                } catch {
+                    if error is CancellationError { stopped = true } else { problems.append("\(item.name): not made. \(error.localizedDescription)") }
+                }
+            }
+            if stopped { problems.append(made.isEmpty ? "Stopped before a teaser was finished." : "Stopped. Teasers already made are still in the folder.") }
+            joinedMade = made.isEmpty ? "No teaser was made." : made.count == 1 && work.count == 1 ? "\(made[0]) is in the \(folder.lastPathComponent) folder."
+                : "\(made.count) of \(work.count) teasers are in the \(folder.lastPathComponent) folder."
             job = nil
             finished = true
         }

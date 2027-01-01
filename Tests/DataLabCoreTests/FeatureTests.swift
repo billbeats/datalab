@@ -386,6 +386,64 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(goal(.band(.sub), b, against: a)?.note?.serious, true); XCTAssertNil(goal(.band(.bass), b, against: a)?.note)
     }
 
+    /// Two minutes at 120 BPM: clicks throughout, quiet but for a full part from 40 to 72 seconds.
+    func beatSong() throws -> URL {
+        let url = folder.appendingPathComponent("beat.wav"), n = 48000 * 120
+        let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!, file = try AVAudioFile(forWriting: url, settings: format.settings)
+        let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: UInt32(n))!
+        b.frameLength = UInt32(n)
+        var noise = SystemRandomNumberGenerator()
+        for i in 0..<n {
+            let t = Double(i) / 48000, full = t >= 40 && t < 72, beat = t.truncatingRemainder(dividingBy: 0.5), first = Int(t / 0.5) % 4 == 0
+            var v = exp(-beat * 30) * sin(2 * .pi * 60 * beat) * (first ? 1 : 0.5) * (full ? 0.8 : 0.25)
+            if full { v += Double.random(in: -0.1...0.1, using: &noise) * exp(-beat * 6) + 0.1 * sin(2 * .pi * 440 * t) }
+            b.floatChannelData![0][i] = Float(v); b.floatChannelData![1][i] = Float(v)
+        }
+        try file.write(from: b)
+        return url
+    }
+
+    func testTeaserFindsTheFullPart() throws {
+        let map = try SongMap(try beatSong(), bpm: 120)
+        for (seconds, length) in [(15.0, 14.0), (30, 30)] {
+            let best = map.best(seconds)[0]
+            XCTAssertEqual(best.length, length, accuracy: 0.001)
+            XCTAssertGreaterThan(best.start, 39.8); XCTAssertLessThan(best.start + length, 72.2)
+            // On a beat, or a hair before it.
+            let off = (best.start / 0.5).rounded() * 0.5 - best.start
+            XCTAssertGreaterThan(off, -0.02); XCTAssertLessThan(off, 0.1)
+        }
+        XCTAssertEqual(map.part(near: 500, seconds: 15).start, 106, accuracy: 0.1)
+        XCTAssertEqual(map.part(near: -3, seconds: 15).start, 0)
+        // A song shorter than the teaser is used whole.
+        let short = try SongMap(try wav("short.wav", seconds: 6), bpm: 120)
+        XCTAssertEqual(short.best(15), [TeaserPart(start: 0, length: short.length)])
+        XCTAssertEqual(short.best(60)[0].length, 6, accuracy: 0.01)
+    }
+
+    func testTeaserVideo() async throws {
+        let song = try beatSong(), before = try Data(contentsOf: song), part = TeaserPart(start: 40, length: 4)
+        for (look, message, site) in [(TeaserLook.cover, "Out Now", "https://www.example.com/"), (.poster, "", ""), (.record, "", "example.com"), (.poster, String(repeating: "Coming soon ", count: 6), "")] {
+            let out = folder.appendingPathComponent("\(look.rawValue) \(message.count).mp4")
+            let words = TeaserWords(title: "A Rather Long Song Title For Two Lines", artist: "", album: "", message: message, site: site)
+            try exportTeaser(song, part: part, look: look, words: words, cover: nil, to: out)
+            let asset = AVURLAsset(url: out), tracks = try await asset.load(.tracks)
+            XCTAssertEqual(Set(tracks.map(\.mediaType)), [.video, .audio])
+            let size = try await tracks.first { $0.mediaType == .video }!.load(.naturalSize)
+            XCTAssertEqual(size, CGSize(width: 1080, height: 1920))
+            let length = try await asset.load(.duration).seconds
+            XCTAssertEqual(length, 4, accuracy: 0.05)
+            XCTAssertThrowsError(try exportTeaser(song, part: part, look: look, words: words, cover: nil, to: out))
+        }
+        XCTAssertEqual(TeaserWords(title: "", artist: "", album: "", message: "", site: " https://www.example.com/ ").shownSite, "example.com")
+        XCTAssertEqual(try Data(contentsOf: song), before)
+        let stopped = folder.appendingPathComponent("stopped.mp4")
+        let words = TeaserWords(title: "A", artist: "", album: "", message: "", site: "")
+        let work = Task.detached { try exportTeaser(song, part: TeaserPart(start: 0, length: 60), look: .cover, words: words, cover: nil, to: stopped) { if $0 > 0.1 { withUnsafeCurrentTask { $0?.cancel() } } } }
+        if case .success = await work.result { XCTFail("was not stopped") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stopped.path))
+    }
+
     func testVideoHasEverySongAsAChapter() async throws {
         let a = try tone("a.wav", hz: 60, left: 0.5, right: 0.5, seconds: 4), b = try tone("b.wav", hz: 1000, left: 0.25, right: 0.25, seconds: 4)
         let songs = [SideSong(url: a, title: "One"), SideSong(url: b, title: "Tëacher’s Pet 🎹"), SideSong(url: a, title: "A Very Long Song Title That Needs a Second Line (Remix)")]

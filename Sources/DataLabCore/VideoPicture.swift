@@ -59,16 +59,16 @@ func canvas(_ w: Int, _ h: Int, clear: Bool = false, data: UnsafeMutableRawPoint
               bitmapInfo: (clear ? CGImageAlphaInfo.premultipliedFirst : .noneSkipFirst).rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
 }
 
-private func smooth(_ x: Double) -> Double { let p = max(0, min(1, x)); return p * p * p * (p * (6 * p - 15) + 10) }
+func smooth(_ x: Double) -> Double { let p = max(0, min(1, x)); return p * p * p * (p * (6 * p - 15) + 10) }
 /// 1 before it starts, 0 when home, going a little past on the way.
-private func landing(_ x: Double) -> Double { x <= 0 ? 1 : x >= 1 ? 0 : -(2.15 * pow(x - 1, 3) + 1.15 * pow(x - 1, 2)) }
-private func line(_ s: String, _ size: Double, _ font: String, _ color: CGColor = .white, kern: Double = 0) -> (line: CTLine, width: Double) {
+func landing(_ x: Double) -> Double { x <= 0 ? 1 : x >= 1 ? 0 : -(2.15 * pow(x - 1, 3) + 1.15 * pow(x - 1, 2)) }
+func line(_ s: String, _ size: Double, _ font: String, _ color: CGColor = .white, kern: Double = 0) -> (line: CTLine, width: Double) {
     let font = NSFont(name: font, size: size) ?? .systemFont(ofSize: size, weight: .heavy)
     let l = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font, .foregroundColor: NSColor(cgColor: color)!, .kern: kern]))
     return (l, CTLineGetTypographicBounds(l, nil, nil, nil))
 }
 /// Words on up to `most` lines, as large as fits.
-private func fit(_ words: String, width: Double, height: Double, most: Int, font: String) -> (lines: [String], size: Double) {
+func fit(_ words: String, width: Double, height: Double, most: Int, font: String) -> (lines: [String], size: Double) {
     let all = words.split(separator: " ").map(String.init)
     guard !all.isEmpty else { return ([], 0) }
     // Joining the closest words first keeps very long names quick to try.
@@ -84,10 +84,17 @@ private func fit(_ words: String, width: Double, height: Double, most: Int, font
     return best
 }
 
-private let heavy = "AvenirNext-Heavy", demi = "AvenirNext-DemiBold", bold = "AvenirNext-Bold"
+let heavy = "AvenirNext-Heavy", demi = "AvenirNext-DemiBold", bold = "AvenirNext-Bold"
+
+/// Something that can draw any frame of a video.
+protocol MovingPicture: Sendable {
+    var shape: VideoShape { get }
+    var sound: VideoSound { get }
+    func draw(_ frame: Int, in c: CGContext)
+}
 
 /// Draws any frame of the video. Frames don't depend on each other, so many can be drawn at once.
-final class VideoPicture: @unchecked Sendable {
+final class VideoPicture: MovingPicture, @unchecked Sendable {
     let shape: VideoShape, sound: VideoSound, colors: CoverColors
     private let W: Double, H: Double, u: Double
     /// Where the cover rests, and the column for the words.
@@ -145,7 +152,7 @@ final class VideoPicture: @unchecked Sendable {
     }
 
     /// A stand-in for songs with no artwork: the album name on a dark square.
-    private static func plain(_ album: String, _ colors: CoverColors) -> CGImage {
+    static func plain(_ album: String, _ colors: CoverColors) -> CGImage {
         let c = canvas(1200, 1200)
         c.setFillColor(CGColor(srgbRed: 0.14, green: 0.13, blue: 0.14, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: 1200, height: 1200))
         let b = fit(album, width: 960, height: 800, most: 3, font: heavy), size = min(b.size, 260)

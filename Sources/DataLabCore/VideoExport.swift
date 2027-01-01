@@ -36,7 +36,8 @@ public func exportVideo(_ songs: [SideSong], shape: VideoShape, album: String, a
     return SideResult(starts: sound.starts, length: sound.length, tagged: true)
 }
 
-private func write(_ songs: [SideSong], _ picture: VideoPicture, to target: URL, _ progress: (Double) -> Void) throws {
+/// `marked` adds a chapter for each song.
+func write(_ songs: [SideSong], _ picture: any MovingPicture, to target: URL, marked: Bool = true, _ progress: (Double) -> Void) throws {
     let (w, h) = picture.shape.size, sound = picture.sound, fps = VideoSound.fps
     let writer = try AVAssetWriter(outputURL: target, fileType: .mp4)
     // Not optimized for network use: that leaves a second full-size copy beside the video.
@@ -51,18 +52,18 @@ private func write(_ songs: [SideSong], _ picture: VideoPicture, to target: URL,
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
     let format = try chapterFormat(), chapters = AVAssetWriterInput(mediaType: .text, outputSettings: nil, sourceFormatHint: format)
     chapters.marksOutputTrackAsEnabled = false
-    for input in [video, audio, chapters] {
+    for input in marked ? [video, audio, chapters] : [video, audio] {
         input.expectsMediaDataInRealTime = false
         guard writer.canAdd(input) else { throw VideoError.start }
         writer.add(input)
     }
-    video.addTrackAssociation(withTrackOf: chapters, type: AVAssetTrack.AssociationType.chapterList.rawValue)
+    if marked { video.addTrackAssociation(withTrackOf: chapters, type: AVAssetTrack.AssociationType.chapterList.rawValue) }
     guard writer.startWriting() else { throw writer.error ?? VideoError.start }
     defer { if writer.status == .writing { writer.cancelWriting() } }
     writer.startSession(atSourceTime: .zero)
 
     let run = try JoinedReader(songs.map(\.url), .wav24, rate: VideoSound.rate), batch = min(12, max(4, ProcessInfo.processInfo.activeProcessorCount))
-    var next = 0, ready: [CVPixelBuffer] = [], heard = 0, soundDone = false, named = 0, lastMove = Date()
+    var next = 0, ready: [CVPixelBuffer] = [], heard = 0, soundDone = false, named = marked ? 0 : songs.count, lastMove = Date()
     var ahead: (buffers: [CVPixelBuffer], done: DispatchGroup)?
     defer { ahead?.done.wait() }
     /// Starts drawing a batch of frames, as many at once as there are cores.

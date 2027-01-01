@@ -6,7 +6,7 @@ struct VideoSound: Sendable {
     static let fps = 30, rate = 48000.0, bands = 36
     private static let bassRate = 60
     let starts: [Double], length: Double
-    private var bars: [Float] = []
+    private(set) var bars: [Float] = []
     private var breath: [Float] = []
     private var hits: [(at: Double, size: Double)] = []
 
