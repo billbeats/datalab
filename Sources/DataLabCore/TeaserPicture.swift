@@ -91,7 +91,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         let side = min(art.width, art.height)
         return art.width == art.height ? art : art.cropping(to: CGRect(x: (art.width - side) / 2, y: (art.height - side) / 2, width: side, height: side)) ?? art
     }
-    /// Artist, cover, song, message and site, with even gaps. The cover gets the room the words leave.
+    /// Song, cover, artist, message and site, with even gaps. The cover gets the room the words leave.
     private func stack(title: String, artist: String, call: String, site: String) {
         let wide = tall ? 860.0 : 980
         typealias Block = (lines: [Words], size: Double, height: Double, beats: Bool)
@@ -101,8 +101,8 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
             // Capitals reach 0.72 of the size up. Small letters such as g hang below.
             return (f.lines.map { drawn($0, size, font, color) }, size, size * (0.72 + 0.98 * Double(f.lines.count - 1) + (beats ? 0 : 0.14)), beats)
         }
-        let over = block(artist, heavy, colors.text, height: tall ? 220 : 110, size: tall ? 130 : 100, lines: tall ? 2 : 1)
-        let under = [block(title, heavy, colors.text, height: tall ? 130 : 66, size: tall ? 92 : 64, lines: tall ? 2 : 1),
+        let over = block(title, heavy, colors.text, height: tall ? 220 : 110, size: tall ? 130 : 100, lines: tall ? 2 : 1)
+        let under = [block(artist, demi, colors.text.copy(alpha: 0.82)!, height: 90, size: tall ? 48 : 36, lines: 1),
                      block(call, heavy, colors.accent, height: tall ? 220 : 150, size: tall ? 200 : 150, lines: 2, beats: true),
                      block(site, bold, colors.text, height: 90, size: tall ? 56 : 42, lines: 1)].compactMap { $0 }
         let top = tall ? 1730.0 : 1046, bottom = tall ? 490.0 : 112, all = [over].compactMap { $0 } + under, least = tall ? 36.0 : 26
