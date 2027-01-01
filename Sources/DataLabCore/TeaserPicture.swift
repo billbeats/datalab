@@ -32,6 +32,9 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
     private struct Words { let image: CGImage, w: Double, h: Double, base: Double }
     private var titleW: [Words] = [], artistW: Words!, callSmall: Words?, callBig: [Words] = [], siteW: Words?, siteBig: Words?
     private let titleSize: Double
+    /// The Cover look from top to bottom: each line of words with where it stands, and the cover between them.
+    private struct Row { let words: Words, y: Double, beats: Bool }
+    private var rows: [Row] = [], coverAt = 0.0, coverSize = 0.0
 
     init(_ look: TeaserLook, shape: VideoShape = .tall, sound: VideoSound, words: TeaserWords, cover: CGImage?, from: Double = 0, length: Double? = nil) {
         self.shape = shape; H = Double(shape.size.height); tall = shape == .tall; k = tall ? 1 : 0.72
@@ -56,6 +59,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         switch look {
         case .record: disc = record()
         case .cover:
+            stack(title: title, artist: artist, call: call, site: site)
             let k = canvas(900, 900, clear: true); k.interpolationQuality = .high
             k.setShadow(offset: CGSize(width: 0, height: -10), blur: 46, color: CGColor(gray: 0, alpha: 0.7)); k.draw(art, in: CGRect(x: 50, y: 50, width: 800, height: 800)); self.cover = k.makeImage()
         case .poster:
@@ -86,6 +90,35 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         let side = min(art.width, art.height)
         return art.width == art.height ? art : art.cropping(to: CGRect(x: (art.width - side) / 2, y: (art.height - side) / 2, width: side, height: side)) ?? art
     }
+    /// Artist, cover, song, message and site, with even gaps. The cover gets the room the words leave.
+    private func stack(title: String, artist: String, call: String, site: String) {
+        let wide = tall ? 860.0 : 980
+        typealias Block = (lines: [Words], size: Double, height: Double, beats: Bool)
+        func block(_ s: String, _ font: String, _ color: CGColor, height: Double, size most: Double, lines: Int, beats: Bool = false) -> Block? {
+            let f = fit(s, width: wide, height: height, most: lines, font: font), size = min(f.size, most)
+            guard !f.lines.isEmpty else { return nil }
+            // Capitals reach 0.72 of the size up. Small letters such as g hang below.
+            return (f.lines.map { drawn($0, size, font, color) }, size, size * (0.72 + 0.98 * Double(f.lines.count - 1) + (beats ? 0 : 0.14)), beats)
+        }
+        let over = block(artist, heavy, colors.text, height: tall ? 220 : 110, size: tall ? 130 : 100, lines: tall ? 2 : 1)
+        let under = [block(title, heavy, colors.text, height: tall ? 130 : 66, size: tall ? 92 : 64, lines: tall ? 2 : 1),
+                     block(call, heavy, colors.accent, height: tall ? 220 : 150, size: tall ? 200 : 150, lines: 2, beats: true),
+                     block(site, bold, colors.text, height: 90, size: tall ? 56 : 42, lines: 1)].compactMap { $0 }
+        let top = tall ? 1730.0 : 1046, bottom = tall ? 490.0 : 112, all = [over].compactMap { $0 } + under, least = tall ? 36.0 : 26
+        let room = top - bottom - all.map(\.height).reduce(0, +)
+        coverSize = min(tall ? 720 : 620, room - least * Double(all.count))
+        let gap = min(least * 1.8, (room - coverSize) / Double(max(1, all.count)))
+        // Whatever is still left goes above and below.
+        var y = top - (room - coverSize - gap * Double(all.count)) / 2
+        func place(_ b: Block) {
+            for (i, w) in b.lines.enumerated() { rows.append(Row(words: w, y: y - b.size * (0.72 + 0.98 * Double(i)), beats: b.beats)) }
+            y -= b.height + gap
+        }
+        if let over { place(over) }
+        coverAt = y - coverSize / 2
+        y -= coverSize + gap
+        under.forEach(place)
+    }
     private func blur(_ w: Int, _ h: Int, _ much: Double) -> CGImage {
         let c = canvas(w, h); c.interpolationQuality = .high; let s = Double(h)
         c.draw(art, in: CGRect(x: (Double(w) - s) / 2, y: 0, width: s, height: s))
@@ -110,14 +143,15 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
     func draw(_ t: Double, in c: CGContext) {
         let heard = from + t, b = sound.bass(heard), all = CGRect(x: 0, y: 0, width: W, height: H), levels = sound.levels(Int((heard * Double(VideoSound.fps)).rounded())), r = sound.rattle(heard)
         // The last three seconds: the words leave and the message takes over.
-        let end = length > 7 && !(callBig.isEmpty && siteBig == nil) ? length - 3.2 : .infinity, out = smooth((t - end) / 0.45), big = look == .poster ? 0 : t < end + 0.2 ? 0 : 1 - landing((t - end - 0.2) / 0.55)
-        let pop = 1 + 0.14 * pow(1 - min(1, t / 0.5), 3)
+        let end = length > 7 && !(callBig.isEmpty && siteBig == nil) ? length - 3.2 : .infinity, out = smooth((t - end) / 0.45), big = look != .record ? 0 : t < end + 0.2 ? 0 : 1 - landing((t - end - 0.2) / 0.55)
+        let pop = 1 + (look == .cover ? 0.05 : 0.14) * pow(1 - min(1, t / 0.5), 3)
         c.interpolationQuality = .low
         let z = 1.05 + 0.10 * b
         c.draw(back, in: CGRect(x: W * (1 - z) / 2, y: H * (1 - z) / 2, width: W * z, height: H * z))
         c.setFillColor(CGColor(srgbRed: 0.05, green: 0.04, blue: 0.045, alpha: min(0.86, colors.dim + 0.06) - 0.22 * b)); c.fill(all)
         // The wave along the bottom, behind the apps' own buttons and caption.
-        if tall { wave(c, levels, 230, look == .record ? 110 : 170) } else { wave(c, levels, look == .poster ? 0 : 52, look == .poster ? 30 : 40) }
+        func bottomWave() { if tall { wave(c, levels, 230, look == .record ? 110 : 170) } else { wave(c, levels, look == .poster ? 0 : 52, look == .poster ? 30 : 40) } }
+        if look != .record { bottomWave() }
         /// Moves what is drawn around `y` on the tall shape to its place on the square one.
         func placed(_ y: Double, _ square: Double, _ draw: () -> Void) {
             guard !tall else { return draw() }
@@ -126,15 +160,17 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
 
         switch look {
         case .cover:
-            placed(1410, 785) {
-                let o = CGPoint(x: W / 2 + r.x * 4, y: 1410 + r.y * 4)
-                glow(c, o, 620 + 120 * b, 0.55 * b)
-                c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x, y: o.y); c.rotate(by: (r.turn * 0.35 + 2.2 * sin(out * .pi)) * .pi / 180); c.scaleBy(x: pop * (1 + 0.02 * b), y: pop * (1 + 0.02 * b))
-                c.draw(cover, in: CGRect(x: -390, y: -390, width: 780, height: 780)); c.restoreGState()
-            }
-            placed(1020, 508) { lower(c, t, b, out, big, 1020) }
+            let o = CGPoint(x: W / 2 + r.x * 4, y: coverAt + r.y * 4), size = coverSize * 900 / 800, grow = pop * (1 + 0.02 * b)
+            glow(c, o, coverSize * 0.9 + 120 * b, 0.55 * b)
+            c.saveGState(); c.interpolationQuality = .high; c.translateBy(x: o.x, y: o.y); c.rotate(by: r.turn * 0.35 * .pi / 180); c.scaleBy(x: grow, y: grow)
+            c.draw(cover, in: CGRect(x: -size / 2, y: -size / 2, width: size, height: size)); c.restoreGState()
+            let arrive = landing(t / 0.5)
+            for row in rows { put(c, row.words, row.y, row.beats ? (1 + 0.025 * b) * (1 + 0.08 * arrive) : 1) }
         case .record:
-            placed(1400, 770) {
+            // Large, with the words over its lower half.
+            let at = tall ? 1200.0 : 575, grow = tall ? 1.34 : 1.26
+            c.saveGState(); c.translateBy(x: mid, y: at); c.scaleBy(x: grow, y: grow); c.translateBy(x: -mid, y: -1400)
+            do {
                 let o = CGPoint(x: W / 2, y: 1400)
                 glow(c, o, 640 + 120 * b, 0.6 * b)
                 around(c, o, 362, levels)
@@ -145,7 +181,10 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
                 for a in [0.9, 0.9 + .pi] { for (w, k) in [(0.34, 0.035), (0.2, 0.05), (0.09, 0.06)] { c.setFillColor(CGColor(gray: 1, alpha: k)); c.move(to: o); c.addArc(center: o, radius: 380, startAngle: a - w, endAngle: a + w, clockwise: false); c.fillPath() } }
                 c.restoreGState()
             }
-            placed(975, 468) { lower(c, t, b, out, big, 975) }
+            c.restoreGState()
+            shade(c, from: tall ? 1120 : 560, to: tall ? 820 : 300)
+            bottomWave()
+            placed(975, tall ? 975 : 440) { lower(c, t, b, out, big, 975) }
         case .poster:
             let s = pop * (1.02 + 0.03 * b), side = W * s
             c.saveGState(); c.interpolationQuality = .medium; c.draw(fade, in: CGRect(x: (W - side) / 2 + r.x * 4, y: H - side + (side - W) / 2 + r.y * 4, width: side, height: side)); c.restoreGState()
@@ -190,6 +229,11 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         c.saveGState(); c.translateBy(x: mid, y: y); c.scaleBy(x: s, y: s); c.addPath(CGPath(roundedRect: box, cornerWidth: 16, cornerHeight: 16, transform: nil))
         if outline { c.setStrokeColor(colors.accent); c.setLineWidth(5); c.strokePath() } else { c.setFillColor(colors.accent); c.fillPath() }
         c.restoreGState(); put(c, w, y, s)
+    }
+    /// Darkens everything below, so words read over a picture.
+    private func shade(_ c: CGContext, from: Double, to: Double) {
+        let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: [CGColor(gray: 0.03, alpha: 0), CGColor(gray: 0.03, alpha: 0.78)] as CFArray, locations: [0, 1])!
+        c.drawLinearGradient(g, start: CGPoint(x: 0, y: from), end: CGPoint(x: 0, y: to), options: .drawsAfterEndLocation)
     }
     private func wave(_ c: CGContext, _ l: [Double], _ y: Double, _ half: Double) {
         let m = l.count * 2, step = W / Double(m), w = step * 0.6
