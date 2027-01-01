@@ -9,6 +9,7 @@ app=${1:-build/DataLab.app}
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/DataLab"
+strip -S "$app/Contents/MacOS/DataLab"   # drops debug records, which name folders on the Mac that built it
 cp tools/Info.plist "$app/Contents/Info.plist"
 [ -f tools/DataLab.icns ] && cp tools/DataLab.icns "$app/Contents/Resources/"
 cp -R Themes "$app/Contents/Resources/Themes"
