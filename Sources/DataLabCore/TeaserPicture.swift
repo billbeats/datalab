@@ -32,6 +32,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
     private struct Words { let image: CGImage, w: Double, h: Double, base: Double }
     private var titleW: [Words] = [], artistW: Words!, callSmall: Words?, callBig: [Words] = [], siteW: Words?, siteBig: Words?
     private let titleSize: Double
+    private var toneArm: ToneArm!
     /// The Cover look from top to bottom: each line of words with where it stands, and the cover between them.
     private struct Row { let words: Words, y: Double, beats: Bool }
     private var rows: [Row] = [], coverAt = 0.0, coverSize = 0.0
@@ -57,7 +58,7 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
         back = blur(540, shape.size.height / 2, 0.05)
         // Only what this look uses is drawn.
         switch look {
-        case .record: disc = record()
+        case .record: disc = record(); toneArm = ToneArm(length: 343 * (tall ? 1.34 : 1.26) * 1.03)
         case .cover:
             stack(title: title, artist: artist, call: call, site: site)
             let k = canvas(900, 900, clear: true); k.interpolationQuality = .high
@@ -182,6 +183,9 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
                 c.restoreGState()
             }
             c.restoreGState()
+            // The arm sits on the right and creeps inward as the record plays. A bass hit nudges it.
+            let radius = 343 * grow
+            toneArm.draw(c, pivot: CGPoint(x: mid + radius * 0.98, y: at + radius * 0.84), turn: 9 + 3 * min(1, t / length) + r.turn * 0.12)
             shade(c, from: tall ? 1120 : 560, to: tall ? 820 : 300)
             bottomWave()
             placed(975, tall ? 975 : 440) { lower(c, t, b, out, big, 975) }
