@@ -109,10 +109,10 @@ struct ToneArm {
         c.setStrokeColor(gray(0.15, 0.6)); c.setLineWidth(l * 0.003)
         for i in 0..<7 { let x = (Double(i) - 3) * 0.0066; c.move(to: p(x, 0.151)); c.addLine(to: p(x, 0.179)) }
         c.strokePath()
-        // The finger lift.
-        c.move(to: p(0.03, 0.03)); c.addCurve(to: p(0.104, 0.052), control1: p(0.066, 0.024), control2: p(0.088, 0.03))
+        // The finger lift, a straight bar.
+        c.move(to: p(0.03, 0.03)); c.addLine(to: p(0.108, 0.03))
         c.setLineCap(.round); c.setStrokeColor(gray(0.25)); c.setLineWidth(l * 0.015); c.strokePath()
-        c.move(to: p(0.03, 0.031)); c.addCurve(to: p(0.104, 0.053), control1: p(0.066, 0.025), control2: p(0.088, 0.031))
+        c.move(to: p(0.03, 0.031)); c.addLine(to: p(0.108, 0.031))
         c.setStrokeColor(gray(0.86)); c.setLineWidth(l * 0.009); c.strokePath()
         // The cartridge shows at the front.
         bar(0, -0.03, 0.062, 0.07, 0.006, [0.04, 0.2, 0.1, 0.03])
