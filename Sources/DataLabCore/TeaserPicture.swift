@@ -144,25 +144,30 @@ final class TeaserPicture: MovingPicture, @unchecked Sendable {
             if let siteW { pill(c, siteW, y + titleSize - 176, 1, outline: true) }
         }
     }
-    /// Title, artist, message and site under the picture, and the message on its own at the end.
+    /// Title, artist, message and site under the picture. At the end the message takes over, and the site stays.
     private func lower(_ c: CGContext, _ t: Double, _ b: Double, _ out: Double, _ big: Double, _ top: Double) {
+        // Where the site rests, under everything else, and where it goes when the big message comes in.
+        let titleEnd = top - titleSize * 0.74 - (titleW.count == 1 ? 12 : 0) - Double(max(0, titleW.count - 1)) * titleSize * 0.98
+        let rest = titleEnd - (callSmall == nil ? 184 : 280)
+        let size = callBig.first.map { ($0.h - 60) / 1.4 } ?? 120, first = top - 30 - size * 0.72
+        let last = callBig.isEmpty ? first - 40 : first - Double(callBig.count - 1) * size * 0.92 - 108
         if out < 1 {
             c.saveGState(); c.translateBy(x: out * out * W * 1.1, y: 0); c.rotate(by: out * 5 * .pi / 180)
             var y = top - titleSize * 0.74 - (titleW.count == 1 ? 12 : 0)
             for w in titleW { put(c, w, y); y -= titleSize * 0.98 }
             y += titleSize * 0.98
             put(c, artistW, y - 72)
-            if let small = callSmall ?? siteW { pill(c, small, y - 184, (1 + 0.03 * b) * (1 - min(0.3, landing((t - 0.15) / 0.5))), outline: callSmall == nil) }
+            if let callSmall { pill(c, callSmall, y - 184, (1 + 0.03 * b) * (1 - min(0.3, landing((t - 0.15) / 0.5))), outline: false) }
             c.restoreGState()
         }
         if big > 0 {
             c.saveGState(); c.translateBy(x: -(1 - big) * W, y: 0)
-            let size = callBig.first.map { ($0.h - 60) / 1.4 } ?? 120
-            var y = top - 30 - size * 0.72
+            var y = first
             for w in callBig { put(c, w, y, 1 + 0.03 * b); y -= size * 0.92 }
-            if let siteBig { put(c, siteBig, callBig.isEmpty ? y - 40 : y + size * 0.92 - 108, callBig.isEmpty ? 1.2 : 1) }
             c.restoreGState()
         }
+        // The site never leaves the screen: it glides to its place under the big message and grows.
+        if let siteBig { put(c, siteBig, rest + (last - rest) * out, 0.76 + ((callBig.isEmpty ? 1.2 : 1) - 0.76) * out) }
     }
     private func pill(_ c: CGContext, _ w: Words, _ y: Double, _ s: Double, outline: Bool) {
         let size = (w.h - 60) / 1.4, box = CGRect(x: -(w.w - 60) / 2 - 34, y: -size * 0.44, width: w.w - 60 + 68, height: size * 1.6)
